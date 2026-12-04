@@ -1,0 +1,165 @@
+{
+ "_type": "video",
+ "id": "BigBuckBunny_124",
+ "title": "Big Buck Bunny",
+ "webpage_url": "https://archive.org/details/BigBuckBunny_124",
+ "extractor_key": "ArchiveOrg",
+ "uploader": "jake@archive.org",
+ "duration": 596.46,
+ "upload_date": "20110701",
+ "thumbnail": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000585.jpg",
+ "_fixture": {
+  "source": "https://archive.org/details/BigBuckBunny_124",
+  "collected": "2026-11-17",
+  "yt_dlp": "2026.10.26"
+ },
+ "thumbnails": [
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000001.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000045.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000075.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000105.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000135.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000165.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000195.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000225.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000255.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000285.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000315.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000345.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000375.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000405.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000435.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000465.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000495.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000525.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000555.jpg",
+   "width": null,
+   "height": null
+  },
+  {
+   "url": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000585.jpg",
+   "width": null,
+   "height": null
+  }
+ ],
+ "formats": [
+  {
+   "format_id": "0",
+   "ext": "ogv",
+   "width": 533,
+   "height": 300,
+   "dynamic_range": "SDR",
+   "tbr": null,
+   "vbr": null,
+   "abr": null,
+   "filesize": 46935223,
+   "protocol": "https",
+   "format_note": "derivative",
+   "video_ext": "ogv",
+   "audio_ext": "none"
+  },
+  {
+   "format_id": "1",
+   "ext": "mp4",
+   "width": 640,
+   "height": 360,
+   "dynamic_range": "SDR",
+   "tbr": null,
+   "vbr": null,
+   "abr": null,
+   "filesize": 61878609,
+   "protocol": "https",
+   "format_note": "derivative",
+   "video_ext": "mp4",
+   "audio_ext": "none"
+  },
+  {
+   "format_id": "2",
+   "ext": "avi",
+   "width": 1280,
+   "height": 720,
+   "dynamic_range": "SDR",
+   "tbr": null,
+   "vbr": null,
+   "abr": null,
+   "filesize": 332243668,
+   "protocol": "https",
+   "format_note": "derivative",
+   "video_ext": "avi",
+   "audio_ext": "none"
+  }
+ ]
+}

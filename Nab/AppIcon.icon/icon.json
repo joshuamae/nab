@@ -1,0 +1,35 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "display-p3:1.00000,0.47000,0.33000,1.00000",
+      "display-p3:0.84000,0.12000,0.37000,1.00000"
+    ]
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : true,
+          "image-name" : "Arrow.svg",
+          "name" : "Arrow"
+        },
+        {
+          "glass" : true,
+          "image-name" : "Tray.svg",
+          "name" : "Tray"
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.4
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}

@@ -1,0 +1,39 @@
+# Xcode build output
+build/
+DerivedData/
+*.xcresult
+
+# Per-user Xcode state
+xcuserdata/
+*.xcuserstate
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Release output made outside build/
+*.dmg
+*.xcarchive
+
+# Signing and notarization credentials (they belong in the keychain or GitHub secrets)
+*.p8
+*.p12
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+
+# Cookies exported for yt-dlp
+cookies.txt
+*.cookies
+
+# macOS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~

@@ -1,0 +1,211 @@
+{
+ "_type": "playlist",
+ "id": "UCz75RVbH8q2jdBJ4SnwuZZQ",
+ "title": "Blender Studio - Playlists",
+ "webpage_url": "https://www.youtube.com/@BlenderStudio/playlists",
+ "extractor_key": "YoutubeTab",
+ "uploader": "Blender Studio",
+ "channel": "Blender Studio",
+ "playlist_count": 15,
+ "view_count": null,
+ "_fixture": {
+  "source": "https://www.youtube.com/@BlenderStudio/playlists",
+  "collected": "2026-11-17",
+  "yt_dlp": "2026.10.26"
+ },
+ "thumbnails": [
+  {
+   "url": "https://yt3.googleusercontent.com/h0uEK85ZoY6lO6H0pXrjewTkcI6j7Uq-5BuXXhTYaeruPn6QwcmrQ9s02mbQrrwR0CLfMubA-g=w1060-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj",
+   "width": 1060,
+   "height": 175
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/h0uEK85ZoY6lO6H0pXrjewTkcI6j7Uq-5BuXXhTYaeruPn6QwcmrQ9s02mbQrrwR0CLfMubA-g=w1138-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj",
+   "width": 1138,
+   "height": 188
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/h0uEK85ZoY6lO6H0pXrjewTkcI6j7Uq-5BuXXhTYaeruPn6QwcmrQ9s02mbQrrwR0CLfMubA-g=w1707-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj",
+   "width": 1707,
+   "height": 283
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/h0uEK85ZoY6lO6H0pXrjewTkcI6j7Uq-5BuXXhTYaeruPn6QwcmrQ9s02mbQrrwR0CLfMubA-g=w2120-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj",
+   "width": 2120,
+   "height": 351
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/h0uEK85ZoY6lO6H0pXrjewTkcI6j7Uq-5BuXXhTYaeruPn6QwcmrQ9s02mbQrrwR0CLfMubA-g=w2276-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj",
+   "width": 2276,
+   "height": 377
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/h0uEK85ZoY6lO6H0pXrjewTkcI6j7Uq-5BuXXhTYaeruPn6QwcmrQ9s02mbQrrwR0CLfMubA-g=w2560-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj",
+   "width": 2560,
+   "height": 424
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/h0uEK85ZoY6lO6H0pXrjewTkcI6j7Uq-5BuXXhTYaeruPn6QwcmrQ9s02mbQrrwR0CLfMubA-g=s0"
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/YbwH7a-sj1obL4iayp8McKsoU7xSWmcI5T-V6UMAokamhlm0WOtWsSVnlaC6uv5l0BCWzZbodA=s900-c-k-c0x00ffffff-no-rj",
+   "width": 900,
+   "height": 900
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/YbwH7a-sj1obL4iayp8McKsoU7xSWmcI5T-V6UMAokamhlm0WOtWsSVnlaC6uv5l0BCWzZbodA=s0"
+  }
+ ],
+ "entries": [
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjkxzzLDqYpTCosbsWjosUN0",
+   "title": "Blender Studio Logs",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjkxzzLDqYpTCosbsWjosUN0"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjmQNihV3a22ztg0ielYFEas",
+   "title": "Live: Rigging Mikassa (Unfinished)",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjmQNihV3a22ztg0ielYFEas"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjlu7rq1hyY8oqW2ycceNfbY",
+   "title": "Grease Pencil",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjlu7rq1hyY8oqW2ycceNfbY"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjnTdm25KnxGkL8e1sPRt8A2",
+   "title": "Project Gold",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjnTdm25KnxGkL8e1sPRt8A2"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjkgw-ueySUvvq1aynJ4s7ry",
+   "title": "WING IT! Production Logs (Pet Projects)",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjkgw-ueySUvvq1aynJ4s7ry"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjk8nQDr4iPHA8x4qnrcqRlZ",
+   "title": "Tutorials",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjk8nQDr4iPHA8x4qnrcqRlZ"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjnA3P7yQvneyQPiVxZ6erFS",
+   "title": "Live: Rigging Snow",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjnA3P7yQvneyQPiVxZ6erFS"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjl5VQRoVPd0481fsJNNQi9J",
+   "title": "Live: From Sculpt to Character",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjl5VQRoVPd0481fsJNNQi9J"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjly_fg_zoH26xawVLMiATPD",
+   "title": "Live: Creating Michel the Sheep",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjly_fg_zoH26xawVLMiATPD"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjkl_99u2vD-OEm86R_21Bf3",
+   "title": "Live: #Nodevember 2021",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjkl_99u2vD-OEm86R_21Bf3"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjlPZSKtsGMQItVVAjaq-WQe",
+   "title": "Production Lessons",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjlPZSKtsGMQItVVAjaq-WQe"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjm5_9jgNS3zRFePI4YQGpQc",
+   "title": "Live Streams",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjm5_9jgNS3zRFePI4YQGpQc"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjmCnUdsF3WQr6EJy--nqQAE",
+   "title": "Resources",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjmCnUdsF3WQr6EJy--nqQAE"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjlk-uQfkY5U_NpU5YrbbEiG",
+   "title": "Podcast",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjlk-uQfkY5U_NpU5YrbbEiG"
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLav47HAVZMjnTFVZL-aImCQIC0uLZtNCz",
+   "title": "Blender Open Movies",
+   "duration": null,
+   "channel": "Playlist",
+   "uploader": "Playlist",
+   "url": "https://www.youtube.com/playlist?list=PLav47HAVZMjnTFVZL-aImCQIC0uLZtNCz"
+  }
+ ]
+}

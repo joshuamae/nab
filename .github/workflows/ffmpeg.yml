@@ -1,0 +1,111 @@
+# Builds the LGPL FFmpeg that Nab bundles, with scripts/build-ffmpeg.sh.
+#
+# Result: an artifact named "ffmpeg-macos" (also the `artifact-name` output of
+# this workflow when it is called from another one). It holds
+#
+#   ffmpeg/ffmpeg                universal (arm64 + x86_64) static executable
+#   ffmpeg/ffprobe               universal (arm64 + x86_64) static executable
+#   licenses/FFmpeg/...          license texts and SOURCES.txt
+#
+# Downloading it into build/tools reproduces the layout the script writes. Zipped
+# artifacts lose the executable bit, so restore it after downloading:
+#
+#   jobs:
+#     ffmpeg:
+#       uses: ./.github/workflows/ffmpeg.yml
+#     release:
+#       needs: ffmpeg
+#       steps:
+#         - uses: actions/download-artifact@v8
+#           with:
+#             name: ${{ needs.ffmpeg.outputs.artifact-name }}
+#             path: build/tools
+#         - run: chmod +x build/tools/ffmpeg/ffmpeg build/tools/ffmpeg/ffprobe
+#
+# The build is cached by the script's contents, so it reruns only when
+# scripts/build-ffmpeg.sh (its versions, checksums or flags) changes.
+
+name: FFmpeg
+
+on:
+  workflow_dispatch:
+  push:
+    # Branches only: path filters are ignored for tag pushes, and a release tag
+    # already runs this workflow through release.yml.
+    branches: ["**"]
+    paths:
+      - scripts/build-ffmpeg.sh
+      - .github/workflows/ffmpeg.yml
+  pull_request:
+    paths:
+      - scripts/build-ffmpeg.sh
+      - .github/workflows/ffmpeg.yml
+  workflow_call:
+    outputs:
+      artifact-name:
+        description: Name of the artifact with ffmpeg, ffprobe and their licenses. Download it into build/tools.
+        value: ${{ jobs.build.outputs.artifact-name }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build universal FFmpeg
+    # Apple silicon; the x86_64 half is cross-compiled.
+    runs-on: macos-26
+    timeout-minutes: 120
+    outputs:
+      artifact-name: ffmpeg-macos
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Restore cached build
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/tools/ffmpeg
+            build/tools/licenses/FFmpeg
+          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+
+      - name: Install build tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+        run: brew install nasm meson ninja pkgconf
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build-ffmpeg.sh --arch universal
+
+      - name: Check the binaries
+        run: scripts/build-ffmpeg.sh --check --arch universal
+
+      - name: Show versions
+        run: |
+          lipo -info build/tools/ffmpeg/ffmpeg build/tools/ffmpeg/ffprobe
+          build/tools/ffmpeg/ffmpeg -hide_banner -version
+          ls -l build/tools/ffmpeg build/tools/licenses/FFmpeg
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-macos
+          path: |
+            build/tools/ffmpeg
+            build/tools/licenses/FFmpeg
+          if-no-files-found: error
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-build-logs
+          path: build/ffmpeg-work/*/logs
+          if-no-files-found: ignore

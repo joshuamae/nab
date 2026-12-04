@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- A download arrow whose head is a rounded play triangle: saving a video. -->
+  <rect x="448" y="205" width="128" height="190" rx="28" fill="#FFFFFF"/>
+  <polygon points="300,349 724,349 512,649" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="64" stroke-linejoin="round"/>
+</svg>

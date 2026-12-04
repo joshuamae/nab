@@ -1,0 +1,186 @@
+# Builds, signs, notarizes and publishes a release when a version tag is pushed:
+#
+#   git tag v1.2.0 && git push origin v1.2.0
+#
+# Run scripts/check-release.sh v1.2.0 before tagging; this workflow runs it again and stops
+# before publishing anything if a check fails.
+#
+# Repository secrets (Settings ▸ Secrets and variables ▸ Actions):
+#   DEVELOPER_ID_CERTIFICATE_P12        base64 of the exported "Developer ID Application" .p12
+#   DEVELOPER_ID_CERTIFICATE_PASSWORD   that .p12's password
+#   NOTARY_API_KEY_P8                   base64 of an App Store Connect API key (.p8)
+#   NOTARY_API_KEY_ID                   that key's ID
+#   NOTARY_API_ISSUER_ID                its issuer ID
+#   SPARKLE_PRIVATE_ED_KEY              Sparkle's private EdDSA key (generate_keys -x exports it)
+# Repository variable:
+#   SPARKLE_PUBLIC_ED_KEY               the matching public key (generate_keys -p prints it)
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  XCODE_VERSION: "27.2"
+
+jobs:
+  ffmpeg:
+    uses: ./.github/workflows/ffmpeg.yml
+
+  release:
+    needs: ffmpeg
+    # Xcode 27 is on its own runner image (a public preview); macos-26 stops at Xcode 26.
+    runs-on: xcode-27
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Select Xcode
+        run: |
+          xcode="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [[ ! -d "$xcode" ]]; then
+            echo "::error::Xcode $XCODE_VERSION isn't on this runner. Installed: $(ls -d /Applications/Xcode*.app | xargs -n1 basename | tr '\n' ' ')"
+            exit 1
+          fi
+          sudo xcode-select --switch "$xcode"
+          xcodebuild -version
+
+      - name: Check the version and build number
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-release.sh "$TAG" --tagged
+
+      - name: Get FFmpeg
+        uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-macos
+          path: build/tools
+
+      - name: Get yt-dlp
+        run: |
+          scripts/fetch-tools.sh
+          chmod +x build/tools/ffmpeg/ffmpeg build/tools/ffmpeg/ffprobe
+
+      - name: Run the tests
+        # Ad hoc signed without the hardened runtime: the runner has no development certificate.
+        run: |
+          xcodebuild -project Nab.xcodeproj -scheme Nab -configuration Debug \
+            -derivedDataPath build/DerivedData-tests test \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ENABLE_HARDENED_RUNTIME=NO
+
+      - name: Add the signing certificate to a temporary keychain
+        env:
+          CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -f pkcs12 -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+      - name: Build and sign
+        env:
+          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
+        run: |
+          if [[ -z "$SPARKLE_PUBLIC_ED_KEY" ]]; then
+            echo "::warning::SPARKLE_PUBLIC_ED_KEY isn't set, so this release can't update itself."
+          fi
+          xcodebuild -project Nab.xcodeproj -scheme Nab -configuration Release \
+            -derivedDataPath build/DerivedData -archivePath build/Nab.xcarchive archive \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Developer ID Application" \
+            OTHER_CODE_SIGN_FLAGS=--timestamp \
+            SPARKLE_FEED_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/appcast.xml" \
+            SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY"
+          mkdir -p build/release
+          ditto build/Nab.xcarchive/Products/Applications/Nab.app build/release/Nab.app
+
+      - name: Check the build
+        run: |
+          app=build/release/Nab.app
+          version="${TAG#v}"; version="${version%%-*}"
+          shown="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          [[ "$shown" == "$version" ]] || { echo "::error::The app says $shown, the tag says $version."; exit 1; }
+          echo "Version $shown, build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=2 "$app" 2>&1 | grep -E "Authority=Developer ID Application|Timestamp="
+          for tool in Contents/Resources/yt-dlp/yt-dlp_macos Contents/Helpers/ffmpeg/ffmpeg Contents/Helpers/ffmpeg/ffprobe; do
+            codesign --verify --strict "$app/$tool"
+            codesign --display --verbose=2 "$app/$tool" 2>&1 | grep -q "Authority=Developer ID Application" \
+              || { echo "::error::$tool isn't signed with Developer ID."; exit 1; }
+          done
+          "$app/Contents/Resources/yt-dlp/yt-dlp_macos" --version
+          "$app/Contents/Helpers/ffmpeg/ffmpeg" -hide_banner -version | head -1
+
+      - name: Notarize the app
+        env:
+          NOTARY_API_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+        run: |
+          printf '%s' "$NOTARY_API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          ditto -c -k --keepParent build/release/Nab.app "$RUNNER_TEMP/Nab.zip"
+          scripts/notarize.sh "$RUNNER_TEMP/Nab.zip" "$RUNNER_TEMP/notary.p8"
+          xcrun stapler staple build/release/Nab.app
+
+      - name: Make and notarize the disk image
+        run: |
+          version="${TAG#v}"
+          dmg="build/release/Nab-$version.dmg"
+          scripts/make-dmg.sh build/release/Nab.app "$dmg"
+          codesign --sign "Developer ID Application" --timestamp "$dmg"
+          scripts/notarize.sh "$dmg" "$RUNNER_TEMP/notary.p8"
+          xcrun stapler staple "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          echo "DMG=$dmg" >> "$GITHUB_ENV"
+
+      - name: Make the update feed
+        env:
+          SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY }}
+        run: |
+          mkdir -p build/appcast
+          cp "$DMG" build/appcast/
+          if [[ -n "$SPARKLE_PRIVATE_ED_KEY" ]]; then
+            printf '%s' "$SPARKLE_PRIVATE_ED_KEY" | build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast \
+              --ed-key-file - \
+              --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/" \
+              --link "https://github.com/${GITHUB_REPOSITORY}" \
+              build/appcast
+          else
+            echo "::warning::SPARKLE_PRIVATE_ED_KEY isn't set, so no update feed is published."
+          fi
+          (cd build/release && shasum -a 256 "$(basename "$DMG")" > SHA256SUMS)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
+          files=("$DMG" build/release/SHA256SUMS)
+          [[ -f build/appcast/appcast.xml ]] && files+=(build/appcast/appcast.xml)
+          gh release create "$TAG" "${files[@]}" --title "$TAG" --generate-notes --verify-tag "${prerelease[@]}"
+
+      - name: Remove the keychain and keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8"
