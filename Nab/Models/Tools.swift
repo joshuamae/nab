@@ -106,6 +106,91 @@ struct ToolVersion: Comparable, Hashable, Sendable, CustomStringConvertible {
         while trimmed.last == 0 { trimmed.removeLast() }
         hasher.combine(trimmed)
     }
+
+    /// yt-dlp's nightly builds add the time to the date (`2026.11.20.232845`); stable releases
+    /// are a date alone.
+    var isNightlyYtDlp: Bool { components.count > 3 }
+}
+
+/// The JavaScript runtimes yt-dlp can use to read YouTube, and the oldest version of each it
+/// accepts. yt-dlp quietly skips a runtime that's too old, so Nab checks first.
+enum JavaScriptRuntime: String, CaseIterable, Sendable {
+    case deno
+    case node
+    case bun
+    case quickjs
+
+    /// The runtime a file is, from its name: `deno`, `node`, `node22`, `bun`, `qjs`.
+    init?(fileName: String) {
+        let name = fileName.lowercased()
+        if name.hasPrefix("deno") {
+            self = .deno
+        } else if name.hasPrefix("node") {
+            self = .node
+        } else if name.hasPrefix("bun") {
+            self = .bun
+        } else if name.hasPrefix("qjs") || name.hasPrefix("quickjs") {
+            self = .quickjs
+        } else {
+            return nil
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .deno: "Deno"
+        case .node: "Node"
+        case .bun: "Bun"
+        case .quickjs: "QuickJS"
+        }
+    }
+
+    /// From yt-dlp's `utils/_jsruntime.py`. QuickJS names its versions by date and has no
+    /// `--version`, so it isn't checked.
+    var minimumVersion: ToolVersion? {
+        switch self {
+        case .deno: ToolVersion("2.3.0")
+        case .node: ToolVersion("22.0.0")
+        case .bun: ToolVersion("1.2.11")
+        case .quickjs: nil
+        }
+    }
+
+    private static let sitesThatNeedOne = ["youtube.com", "youtu.be", "youtube-nocookie.com"]
+
+    /// Whether yt-dlp needs a JavaScript runtime to read a link fully: YouTube's, today.
+    static func isNeeded(for link: String) -> Bool {
+        guard let host = URL(string: link)?.host()?.lowercased() else { return false }
+        return sitesThatNeedOne.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    /// The same, from the extractor that read a link (`Youtube`, `YoutubeTab`).
+    static func isNeeded(forExtractor extractor: String?) -> Bool {
+        extractor?.lowercased().hasPrefix("youtube") == true
+    }
+}
+
+/// What Nab needs from FFmpeg.
+enum FFmpegRequirements {
+    /// The encoders Nab's conversions (`VideoConversion`) and audio formats (`AudioOutput`) use.
+    /// A minimal FFmpeg without them fails halfway through a download.
+    static let encoders = ["h264_videotoolbox", "libvpx-vp9", "libopus", "libmp3lame", "aac", "alac", "flac"]
+
+    /// The encoder names in what `ffmpeg -encoders` prints: a line such as
+    /// ` V....D h264_videotoolbox    VideoToolbox H.264 Encoder` after a line of dashes.
+    static func encoderNames(in listing: String) -> Set<String> {
+        var names: Set<String> = []
+        var isPastHeader = false
+        for line in listing.split(whereSeparator: \.isNewline) {
+            let words = line.split(whereSeparator: \.isWhitespace)
+            if !isPastHeader {
+                isPastHeader = words.first.map { $0.allSatisfy { $0 == "-" } } ?? false
+                continue
+            }
+            if words.count >= 2 { names.insert(String(words[1])) }
+        }
+        return names
+    }
 }
 
 /// Which yt-dlp builds to follow.
@@ -188,10 +273,19 @@ struct GitHubRelease: Decodable, Sendable {
 
     let tagName: String
     let assets: [Asset]
+    let draft: Bool?
+    let prerelease: Bool?
 
     enum CodingKeys: String, CodingKey {
         case tagName = "tag_name"
         case assets
+        case draft
+        case prerelease
+    }
+
+    /// A finished release: not a draft or a pre-release.
+    var isStable: Bool {
+        draft != true && prerelease != true
     }
 
     func asset(named name: String) -> Asset? {

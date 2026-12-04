@@ -49,6 +49,9 @@ private struct VideoChoicesForm: View {
             if let report = item.importReport {
                 ImportNoteSection(item: item, report: report)
             }
+            if item.lacksJavaScriptRuntime {
+                MissingRuntimeSection(item: item)
+            }
 
             if format.availableKinds.count > 1 {
                 Section {
@@ -101,6 +104,9 @@ private struct PlaylistChoicesForm: View {
             }
             if let report = item.importReport {
                 ImportNoteSection(item: item, report: report)
+            }
+            if item.lacksJavaScriptRuntime {
+                MissingRuntimeSection(item: item)
             }
             Section {
                 Picker("Download", selection: $playlist.kind) {

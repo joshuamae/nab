@@ -137,13 +137,16 @@ struct ToolSetTests {
     }
 
     @Test func pointsYtDlpAtExactlyTheChosenTools() {
+        // --ignore-config comes first, so the person's yt-dlp config file can't change a
+        // download without showing up in Nab.
         #expect(tools(ffmpeg: "/app/Helpers/ffmpeg/ffmpeg", runtime: "/support/deno/2.9.8/deno").toolArguments == [
+            "--ignore-config",
             "--ffmpeg-location", "/app/Helpers/ffmpeg/ffmpeg",
             "--no-js-runtimes", "--js-runtimes", "deno:/support/deno/2.9.8/deno",
         ])
-        #expect(tools(runtime: "/opt/homebrew/bin/node").toolArguments == ["--no-js-runtimes", "--js-runtimes", "node:/opt/homebrew/bin/node"])
-        #expect(tools().toolArguments.isEmpty)
-        #expect(tools(runtime: "/usr/local/bin/something").toolArguments.isEmpty)
+        #expect(tools(runtime: "/opt/homebrew/bin/node").toolArguments == ["--ignore-config", "--no-js-runtimes", "--js-runtimes", "node:/opt/homebrew/bin/node"])
+        #expect(tools().toolArguments == ["--ignore-config"])
+        #expect(tools(runtime: "/usr/local/bin/something").toolArguments == ["--ignore-config"])
     }
 
     @Test func passesToolArgumentsBeforeTheLink() async throws {
@@ -163,7 +166,7 @@ struct ToolSetTests {
             Issue.record("Expected the stand-in to fail")
         } catch let failure as YtDlpFailure {
             let log = failure.log.trimmingCharacters(in: .whitespacesAndNewlines)
-            #expect(log.hasPrefix("--ffmpeg-location /app/ffmpeg --no-js-runtimes --js-runtimes deno:/support/deno --dump-single-json"))
+            #expect(log.hasPrefix("--ignore-config --ffmpeg-location /app/ffmpeg --no-js-runtimes --js-runtimes deno:/support/deno --dump-single-json"))
             #expect(log.hasSuffix("-- https://example.com/video"))
         }
     }

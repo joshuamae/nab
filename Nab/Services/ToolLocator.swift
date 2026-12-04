@@ -9,18 +9,17 @@ struct ToolSet: Equatable, Sendable {
 
     /// The runtime's name as yt-dlp's `--js-runtimes` spells it, from its file name.
     var javaScriptRuntimeName: String? {
-        guard let name = javaScriptRuntime?.lastPathComponent.lowercased() else { return nil }
-        if name.hasPrefix("deno") { return "deno" }
-        if name.hasPrefix("node") { return "node" }
-        if name.hasPrefix("bun") { return "bun" }
-        if name.hasPrefix("qjs") || name.hasPrefix("quickjs") { return "quickjs" }
-        return nil
+        javaScriptRuntime.flatMap { JavaScriptRuntime(fileName: $0.lastPathComponent) }?.rawValue
     }
 
     /// Arguments that point yt-dlp at exactly these tools, so it never picks up a stray copy
     /// from somewhere else on the Mac. They come before everything else in a command.
+    ///
+    /// `--ignore-config` keeps yt-dlp's own config files (`~/.config/yt-dlp/config` and the
+    /// like) out, so a download does only what Nab shows. Settings ▸ Tools can bring a config
+    /// file's options in, where they're visible.
     var toolArguments: [String] {
-        var arguments: [String] = []
+        var arguments = ["--ignore-config"]
         if let ffmpeg { arguments += ["--ffmpeg-location", ffmpeg.path] }
         if let runtime = javaScriptRuntime, let name = javaScriptRuntimeName {
             // Only Deno is on by default; turning them all off first makes yt-dlp use this one.
@@ -68,19 +67,25 @@ struct ToolLocator: Sendable {
 
     var store: DownloadedToolStore { DownloadedToolStore(root: locations.downloads) }
 
-    func resolve(_ kind: ToolKind, choice: ToolChoice) -> ResolvedTool? {
+    /// The copy to use. `skipping` holds copies that failed their check (`ToolCheck`), which
+    /// are passed over like missing ones. `includesNightlies` is false on the Stable channel, so
+    /// a nightly yt-dlp downloaded earlier is left aside.
+    func resolve(_ kind: ToolKind, choice: ToolChoice, skipping: Set<URL> = [], includesNightlies: Bool = true) -> ResolvedTool? {
+        func usable(_ tool: ResolvedTool?) -> ResolvedTool? {
+            tool.flatMap { skipping.contains($0.url) ? nil : $0 }
+        }
         let chosen: ResolvedTool? = switch choice.source {
-        case .builtIn: builtIn(kind)
+        case .builtIn: builtIn(kind, includesNightlies: includesNightlies)
         case .homebrew: homebrew(kind)
         case .custom: choice.customPath.flatMap { custom(kind, path: $0) }
         }
-        return chosen ?? builtIn(kind) ?? homebrew(kind)
+        return usable(chosen) ?? builtIn(kind, includesNightlies: includesNightlies) ?? usable(homebrew(kind))
     }
 
     /// The built-in copy: the newer of the one inside the app and one downloaded by an update.
-    func builtIn(_ kind: ToolKind) -> ResolvedTool? {
+    func builtIn(_ kind: ToolKind, includesNightlies: Bool = true) -> ResolvedTool? {
         var candidates: [ResolvedTool] = []
-        if let downloaded = store.newest(kind) {
+        if let downloaded = store.installed(kind).first(where: { includesNightlies || !$0.version.isNightlyYtDlp }) {
             candidates.append(ResolvedTool(kind: kind, source: .builtIn, url: downloaded.executable, knownVersion: downloaded.version))
         }
         if let bundled = bundled(kind) { candidates.append(bundled) }

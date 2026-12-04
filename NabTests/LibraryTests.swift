@@ -116,6 +116,9 @@ struct LibraryTests {
         let sandbox = try ToolSandbox()
         // The built-in yt-dlp reports its version but fails every download, as when a site changed.
         try failingYtDlp(at: sandbox.bundledYtDlp, version: "2026.10.26")
+        // Deno is there, as it is once the app has run, so the failure isn't put down to a
+        // missing JavaScript runtime (offersDenoWhenADownloadFailsWithoutARuntime covers that).
+        try sandbox.tool(at: sandbox.downloads.appending(path: "deno/2.9.8/deno"), printing: "deno 2.9.8 (stable, release)")
         // The newer one succeeds.
         let zip = try sandbox.archive(named: "yt-dlp_macos.zip", executable: "yt-dlp_macos", printing: "2026.11.05")
         let zipURL = URL(string: "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.05/yt-dlp_macos.zip")!
@@ -167,6 +170,61 @@ struct LibraryTests {
         await library.updateYtDlpAndDownloadAgain(item)
         #expect(tools.ytDlpActivity == .upToDate)
         #expect(item.download.state == .failed(error))
+    }
+
+    @Test func offersDenoWhenADownloadFailsWithoutARuntime() async throws {
+        let sandbox = try ToolSandbox()
+        try failingYtDlp(at: sandbox.bundledYtDlp, version: "2026.10.26")
+        let denoURL = URL(string: "https://example.com/deno.zip")!
+        let zip = try sandbox.archive(named: "deno.zip", executable: "deno", printing: "deno 2.9.8 (stable, release)")
+        // Offline at first, so the Deno download at launch fails.
+        let network = SwitchableFetcher(StubFetcher(files: [denoURL: zip]))
+        let tools = ToolsViewModel(
+            locator: ToolLocator(
+                locations: sandbox.locations,
+                manifest: try ToolSandbox.manifest(ytDlp: "2026.10.26", denoURL: denoURL.absoluteString, denoSHA: try Checksums.sha256(of: zip))
+            ),
+            fetcher: network,
+            defaults: MemorySettings()
+        )
+        tools.keepsYtDlpUpdated = false
+        let library = LibraryViewModel(toolbox: tools, settings: MemorySettings(), home: sandbox.root, environment: [:])
+
+        // A page that embeds a YouTube video: yt-dlp hands it to YouTube's extractor. Added
+        // before the tools load, so the stand-in yt-dlp isn't asked to read it.
+        #expect(library.addFromUser("https://example.com/embed"))
+        let item = try #require(library.items.first)
+        let report = try Fixtures.report()
+        item.apply(report: report, catalog: FormatCatalog(report: report), optionGroups: nil)
+        item.options?.folder = sandbox.root.appending(path: "Downloads")
+        await tools.start()
+        await tools.waitForSetup()
+        #expect(tools.toolSet?.javaScriptRuntime == nil)
+
+        library.startDownload(item)
+        try await waitUntilStopped(item.download)
+        guard case .failed(let error) = item.download.state else {
+            Issue.record("Expected the download to fail, but it ended as \(item.download.state)")
+            return
+        }
+        #expect(error.title == "YouTube needs one more download")
+        #expect(error.fix == .getJavaScriptRuntime)
+        // A newer yt-dlp wouldn't help without a runtime, so it isn't offered.
+        #expect(!library.offersYtDlpUpdate(for: error))
+
+        network.isOnline = true
+        await library.getJavaScriptRuntimeAndDownloadAgain(item)
+        #expect(tools.toolSet?.javaScriptRuntime == sandbox.downloads.appending(path: "deno/2.9.8/deno"))
+        #expect(item.download.isRunning)
+        try await waitUntilStopped(item.download)
+
+        // With Deno there, the same failure is explained as what it is.
+        guard case .failed(let again) = item.download.state else {
+            Issue.record("Expected the download to fail again, but it ended as \(item.download.state)")
+            return
+        }
+        #expect(again.title == "The site refused the download")
+        #expect(library.offersYtDlpUpdate(for: again))
     }
 
     /// A stand-in yt-dlp that answers `--version` and fails anything else with a 403.

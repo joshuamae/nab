@@ -82,12 +82,47 @@ struct YtDlpFailure: Error, Sendable {
 /// An error explained in plain language, with a suggested fix and yt-dlp's own words for
 /// anyone who wants them.
 struct FriendlyError: Equatable, Sendable {
+    /// What fixes the error, so the failure view can offer it as a button.
+    enum Fix: Equatable, Sendable {
+        /// A newer yt-dlp.
+        case updateYtDlp
+        /// Downloading Deno: YouTube was read without the JavaScript runtime it needs.
+        case getJavaScriptRuntime
+        /// Choosing a copy of FFmpeg, when there's none at all.
+        case chooseFFmpeg
+    }
+
     let title: String
     let message: String
     let suggestion: String?
     let details: String
+    var fix: Fix?
+    /// Whether yt-dlp itself may be at fault (the site changed, or the error isn't one Nab
+    /// knows), so a different copy of yt-dlp might do better.
+    var mayComeFromYtDlp = false
+
     /// Whether a newer yt-dlp is the likely fix. The failure view then offers to update it.
-    var suggestsUpdate = false
+    var suggestsUpdate: Bool { fix == .updateYtDlp }
+
+    /// Explains an error. `lacksJavaScriptRuntime` says the link needed a JavaScript runtime
+    /// and yt-dlp had none: then an error that could come from that is explained as that, with
+    /// downloading Deno as the fix, instead of a suggestion that wouldn't help.
+    static func explain(_ error: any Error, lacksJavaScriptRuntime: Bool) -> FriendlyError {
+        let explained = explain(error)
+        guard lacksJavaScriptRuntime, explained.mayComeFromYtDlp else { return explained }
+        return .missingJavaScriptRuntime(details: explained.details)
+    }
+
+    /// YouTube needs Deno, and Nab hasn't been able to download it.
+    static func missingJavaScriptRuntime(details: String) -> FriendlyError {
+        FriendlyError(
+            title: "YouTube needs one more download",
+            message: "Nab reads YouTube videos with the help of Deno, a small download that hasn't finished yet.",
+            suggestion: "Download it, then try again.",
+            details: details,
+            fix: .getJavaScriptRuntime
+        )
+    }
 
     static func explain(_ error: any Error) -> FriendlyError {
         if let failure = error as? YtDlpFailure { return explain(log: failure.log) }
@@ -97,7 +132,8 @@ struct FriendlyError: Equatable, Sendable {
                 message: "yt-dlp answered, but not in the form the app expected.",
                 suggestion: "Update yt-dlp, then try again.",
                 details: String(describing: error),
-                suggestsUpdate: true
+                fix: .updateYtDlp,
+                mayComeFromYtDlp: true
             )
         }
         return FriendlyError(
@@ -114,8 +150,12 @@ struct FriendlyError: Equatable, Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let text = details.lowercased()
 
-        func make(_ title: String, _ message: String, _ suggestion: String?, suggestsUpdate: Bool = false) -> FriendlyError {
-            FriendlyError(title: title, message: message, suggestion: suggestion, details: details, suggestsUpdate: suggestsUpdate)
+        func make(_ title: String, _ message: String, _ suggestion: String?, suggestsUpdate: Bool = false, mayComeFromYtDlp: Bool = false) -> FriendlyError {
+            FriendlyError(
+                title: title, message: message, suggestion: suggestion, details: details,
+                fix: suggestsUpdate ? .updateYtDlp : nil,
+                mayComeFromYtDlp: suggestsUpdate || mayComeFromYtDlp
+            )
         }
 
         switch true {
@@ -150,11 +190,16 @@ struct FriendlyError: Equatable, Sendable {
         case text.contains("requested format is not available"):
             return make("That format isn't available any more",
                         "The site stopped offering the exact stream that was chosen.",
-                        "Read the video again to get its current formats.")
+                        "Read the video again to get its current formats.",
+                        mayComeFromYtDlp: true)
         case text.contains("ffmpeg") && (text.contains("not found") || text.contains("not installed")):
-            return make("FFmpeg is missing",
-                        "FFmpeg is needed to combine video and audio and to convert files.",
-                        "Check FFmpeg in Settings ▸ Tools.")
+            return FriendlyError(
+                title: "FFmpeg is missing",
+                message: "FFmpeg is needed to combine video and audio and to convert files, and this copy of Nab doesn't have it.",
+                suggestion: "Choose a copy of FFmpeg, or install Nab again.",
+                details: details,
+                fix: .chooseFFmpeg
+            )
         case text.contains("http error 403"), text.contains("forbidden"):
             return make("The site refused the download",
                         "This often happens when the site changes how it serves video.",
@@ -187,7 +232,8 @@ struct FriendlyError: Equatable, Sendable {
         default:
             return make("yt-dlp reported an error",
                         details.isEmpty ? "yt-dlp stopped without saying why." : "yt-dlp stopped before finishing.",
-                        "Show the details below for yt-dlp's exact message.")
+                        "Show the details below for yt-dlp's exact message.",
+                        mayComeFromYtDlp: true)
         }
     }
 }

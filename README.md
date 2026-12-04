@@ -4,7 +4,7 @@
 
 yt-dlp can do almost anything, but only if you know which of its few hundred options apply to the link in front of you. Nab reads the video first, then shows you what is actually possible for it: the qualities, codecs, audio tracks and subtitles this video has, what each choice costs, and why anything is unavailable.
 
-> **Status: not released yet.** Everything on the roadmap works except the first signed, notarized release, which hasn't been published. Build it yourself in the meantime (see [Building](#building)).
+> **Status: v0.1.0, the first release.** Download the signed, notarized disk image from [the latest release](https://github.com/joshuamae/nab/releases/latest), or build it yourself (see [Building](#building)).
 
 ## The goal
 
@@ -46,11 +46,13 @@ A few downloads run at once (three by default, in Settings ▸ General) and the 
 
 Nab works the same for people who have never opened Terminal and for people who manage their own tools.
 
-- **Built in, by default.** The app includes yt-dlp and FFmpeg. On first launch it downloads Deno, which YouTube needs. Nothing has to be installed.
-- **Kept current.** Sites change often, and an out-of-date yt-dlp stops working. The built-in yt-dlp checks for a new version once a day and updates itself. When a download fails in a way an update usually fixes, the error offers to update and try again. Choose Stable or Nightly yt-dlp builds in Settings ▸ Tools.
-- **Or your own.** In Settings ▸ Tools, each tool can come from Homebrew or from any file you choose instead. The app then shows the version, says when Homebrew has a newer one, and updates it with `brew upgrade` only when asked. It never changes a file you chose.
+- **Built in, by default.** The app includes yt-dlp and FFmpeg. On first launch it downloads Deno, which YouTube needs. Nothing has to be installed. If that download fails (offline at first launch, say), Nab tries again when a YouTube link is added and every hour, and an error that comes from the missing download offers to get it and try again.
+- **Kept current.** Sites change often, and an out-of-date yt-dlp stops working. The built-in yt-dlp checks for a new version once a day and updates itself, and the built-in Deno does the same once a week. When a download fails in a way an update usually fixes, the error offers to update and try again. Choose Stable or Nightly yt-dlp builds in Settings ▸ Tools.
+- **Or your own.** In Settings ▸ Tools, each tool can come from Homebrew or from any file you choose instead. The app then shows the version, looks once a day for a newer Homebrew yt-dlp, and updates it with `brew upgrade` only when asked. It never changes a file you chose.
+- **A choice can't break downloads.** Nab runs each copy you chose once before relying on it: it must start, a JavaScript runtime must be a version yt-dlp accepts, and FFmpeg must have ffprobe beside it and every encoder Nab uses. A copy that fails is set aside for the built-in one, and Settings says why. When your own yt-dlp fails a link, the error also offers to try Nab's.
+- **Your yt-dlp config file stays out of the way.** Nab runs yt-dlp with `--ignore-config`, so a config file can't change a download without showing up in Nab. To use it, turn on "Use for new links" in Settings ▸ Tools: each new link then starts with its options, read like a pasted command.
 
-Downloads are checked against published SHA-256 checksums and run once before they're used. The two newest yt-dlp versions are kept, so a bad release can be undone.
+Downloads are checked against published SHA-256 checksums and run once before they're used. The two newest versions of each are kept, so a bad release can be undone.
 
 ## Principles
 
@@ -67,7 +69,9 @@ Downloads are checked against published SHA-256 checksums and run once before th
 - [x] Command import
 - [x] Download queue with progress
 - [x] Bundled tools with background updates, and a choice of Homebrew or your own copies
-- [ ] Signed, notarized release (the release workflow is written; the first release hasn't been published)
+- [x] Signed, notarized release (v0.1.0)
+- [x] Weekly check for FFmpeg security releases and new Deno versions, proposed as pull requests
+- [ ] Releases built and published by the release workflow (it's written but hasn't run yet)
 
 ## Requirements
 

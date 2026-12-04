@@ -52,6 +52,13 @@ yt-dlp --help
 yt-dlp --version && ffmpeg -version | head -1 && swift --version
 ```
 
+Which pinned tools have updates (read-only lookups; changes nothing):
+
+```bash
+# FFmpeg, dav1d, Opus, libvpx point releases and a new Deno major version
+scripts/check-tool-updates.sh
+```
+
 Collecting test fixtures writes to disk and reaches the sites, so ask first:
 
 ```bash
@@ -73,12 +80,12 @@ scripts/collect-reports.sh yt-dlp-help
 
 **How the app gets its tools:**
 
-- Each tool (yt-dlp, FFmpeg, the JavaScript runtime) has a source the person picks in Settings ▸ Tools: Built In (the default), Homebrew, or a chosen file. If the chosen source has no copy, `ToolLocator` falls back to the built-in copy, then Homebrew, and Settings says so.
+- Each tool (yt-dlp, FFmpeg, the JavaScript runtime) has a source the person picks in Settings ▸ Tools: Built In (the default), Homebrew, or a chosen file. If the chosen source has no copy, `ToolLocator` falls back to the built-in copy, then Homebrew, and Settings says so. `ToolCheck` runs each copy in use once (it must start, a JavaScript runtime must meet yt-dlp's minimum version, FFmpeg needs ffprobe beside it and the encoders in `FFmpegRequirements`). A Homebrew or chosen copy that fails is set aside for the built-in one; a built-in copy that fails stays in use and Settings shows the problem.
 - **yt-dlp:** yt-dlp's official folder build (`yt-dlp_macos.zip`), pinned with its SHA-256 in `Nab/Resources/BundledTools.json`. It ships in `Contents/Resources/yt-dlp/`, because its folder mixes binaries with Python data files and code signing only allows signed code in `Contents/Helpers`. Every binary in it is signed with the app's identity.
 - **FFmpeg:** built from pinned sources by `scripts/build-ffmpeg.sh` with an LGPL configuration (no x264 or x265), shipped in `Contents/Helpers/ffmpeg/` with `ffprobe`. Conversions name their encoder (`VideoConversion`), because without x264 FFmpeg's default MP4 encoder is the old MPEG-4 Part 2 one. It is universal (arm64 and x86_64), links only system libraries, and has dav1d, libvpx, Opus, LAME, VideoToolbox and Secure Transport (https up to TLS 1.2). It has no libvorbis, libwebp, Xvid or AV1 encoder, so don't offer Vorbis audio, WebP thumbnails or AVI output, and there is no DASH demuxer.
-- **Deno:** not bundled. On first launch the app downloads the build for the Mac's processor, checked against the SHA-256 in `BundledTools.json`.
-- **Updates:** the built-in yt-dlp updates itself into `~/Library/Application Support/Nab/tools/yt-dlp/<version>/` (the signed app is never modified). The download is checked against yt-dlp's `SHA2-256SUMS`, unpacked, and run with `--version` before it's used. The two newest versions are kept. A Homebrew copy is updated with `brew upgrade`; a chosen file is never touched.
-- yt-dlp is always told which tools to use (`ToolSet.toolArguments`: `--ffmpeg-location`, `--no-js-runtimes --js-runtimes <name>:<path>`).
+- **Deno:** not bundled. On first launch the app downloads the build for the Mac's processor, checked against the SHA-256 in `BundledTools.json`. A failed download is tried again when a YouTube link is added and every hour, and a downloaded Deno older than the pin is replaced. While the built-in Deno is in use, it updates itself once a week (`DenoReleases`, Settings ▸ Tools ▸ Keep Deno up to date) to the newest stable release of the pinned major version, checked against Deno's `.sha256sum` file and installed into `~/Library/Application Support/Nab/tools/deno/<version>/`. The first check comes a week after the first download. A new major version is never installed automatically: it waits for a Nab release that pins it.
+- **Updates:** the built-in yt-dlp updates itself into `~/Library/Application Support/Nab/tools/yt-dlp/<version>/` (the signed app is never modified). The download is checked against yt-dlp's `SHA2-256SUMS`, unpacked, and run with `--version` before it's used. The two newest versions are kept. A Homebrew copy is checked once a day against Homebrew's public API and updated with `brew upgrade` only when the person asks; a chosen file is never touched. On the Stable channel, downloaded nightly builds are left aside (not deleted).
+- yt-dlp is always told which tools to use and never reads the person's config file (`ToolSet.toolArguments`: `--ignore-config`, `--ffmpeg-location`, `--no-js-runtimes --js-runtimes <name>:<path>`). Settings ▸ Tools can apply the config file (`YtDlpConfigFile`) to new links instead, read like a pasted command.
 - Licenses go into `Contents/Resources/Licenses/`. `fetch-tools.sh` downloads those of the bundled tools and Sparkle into `build/tools/licenses/` (Sparkle's from the revision in `Package.resolved`), and `embed-tools.sh` adds Nab's own `LICENSE` (GPL-3.0-or-later) as `Licenses/Nab/LICENSE`.
 
 **File structure:**
@@ -100,8 +107,8 @@ scripts/collect-reports.sh yt-dlp-help
   - `AppIcon.icon` – the app icon, an Icon Composer document. Its layers are SVG files in `Assets/`, and `icon.json` sets the background and glass. Open it in Icon Composer to edit it. Xcode also builds a flat version of it for macOS 15.
 - `NabTests/` – unit tests for the models and view models, with hand-written yt-dlp JSON fixtures in `Fixtures.swift`
   - `Reports/` – what yt-dlp really reported for a 4K HDR video, a livestream, a dubbed video, a Short, a playlist, a channel's list of playlists and an archive.org file, trimmed by `scripts/collect-reports.sh`, plus the bundled yt-dlp's `--help` (`yt-dlp-help.txt`). Read them with `Fixtures.realReport(_:)` and `Fixtures.realOptionGroups()`.
-- `scripts/` – `fetch-tools.sh`, `build-ffmpeg.sh`, `embed-tools.sh` (the build phase), `make-dmg.sh`, `notarize.sh`, `check-release.sh` and `collect-reports.sh`
-- `.github/workflows/` – `ffmpeg.yml` builds FFmpeg (also reused by the release), `release.yml` builds, notarizes and publishes a tagged release
+- `scripts/` – `fetch-tools.sh`, `build-ffmpeg.sh`, `embed-tools.sh` (the build phase), `make-dmg.sh`, `notarize.sh`, `check-release.sh`, `check-tool-updates.sh` and `collect-reports.sh`
+- `.github/workflows/` – `ffmpeg.yml` builds FFmpeg (also reused by the release and the tool updates), `release.yml` builds, notarizes and publishes a tagged release, `tool-updates.yml` proposes tool updates once a week
 - `build/` – local build output, ignored by git. `build/tools/` holds the tools the app bundles; they are downloaded or built, never committed.
 
 ## Testing
@@ -206,7 +213,8 @@ xcodebuild -project Nab.xcodeproj -scheme Nab -configuration Release -derivedDat
 
 - **yt-dlp or Deno:** change the version, URL and SHA-256 in `Nab/Resources/BundledTools.json`. Take the hashes from yt-dlp's `SHA2-256SUMS` and Deno's `.sha256sum` files. Then run `scripts/fetch-tools.sh`.
 - **FFmpeg or one of its libraries:** change the pinned version and SHA-256 in `scripts/build-ffmpeg.sh`. Changing the script invalidates the CI cache.
-- Users already get newer yt-dlp versions between app releases; the pin only sets what a fresh install starts with.
+- Users already get newer yt-dlp versions, and newer Deno versions of the same major version, between app releases; the pins only set what a fresh install starts with. Moving Deno to a new major version needs a pin change and a release.
+- **The weekly watcher:** `.github/workflows/tool-updates.yml` runs `scripts/check-tool-updates.sh --apply` every Monday. It pins new point releases of FFmpeg, dav1d, Opus and libvpx (checked against their GPG signatures or published checksums) and a new Deno major version, builds FFmpeg and runs the tests on a `tool-updates/…` branch, and opens a pull request with the results. It never merges or releases, and doesn't propose the same update twice. A new FFmpeg series (9.0 to 9.1, say) and LAME are left to a person.
 
 ## Boundaries
 

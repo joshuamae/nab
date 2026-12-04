@@ -1,0 +1,154 @@
+# Looks once a week for updates to the tools Nab pins, and proposes them as a pull request:
+#
+#   FFmpeg, dav1d, Opus, libvpx   new point releases of the pinned version (security and bug fixes)
+#   Deno                          a new major version (the app follows the pinned one by itself)
+#
+# scripts/check-tool-updates.sh finds each update, checks its signature or checksum and pins it.
+# When something changed, this workflow pushes a branch, builds FFmpeg from it (when FFmpeg or one
+# of its libraries changed), runs the tests, and opens a pull request that shows the results.
+# It never merges or releases anything: review the pull request, merge it, and tag a release.
+#
+# Opening the pull request needs "Allow GitHub Actions to create and approve pull requests"
+# (Settings ▸ Actions ▸ General). An update that was proposed before, whatever became of its pull
+# request, isn't proposed again.
+name: Tool updates
+
+on:
+  schedule:
+    - cron: "23 7 * * 1" # Mondays at 07:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tool-updates
+  cancel-in-progress: false
+
+env:
+  XCODE_VERSION: "27.2"
+
+jobs:
+  check:
+    runs-on: macos-26
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.push.outputs.changed }}
+      ffmpeg-changed: ${{ steps.check.outputs.ffmpeg-changed }}
+      branch: ${{ steps.check.outputs.branch }}
+      title: ${{ steps.check.outputs.title }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Look for updates
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/check-tool-updates.sh --apply --summary "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push a branch
+        id: push
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+          TITLE: ${{ steps.check.outputs.title }}
+        run: |
+          if [[ -n "$(gh pr list --head "$BRANCH" --state all --json number --jq '.[].number')" ]]; then
+            echo "These updates were proposed before ($BRANCH)."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "$TITLE"
+          git push --force origin "$BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the summary for the pull request
+        if: steps.push.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tool-updates-summary
+          path: ${{ runner.temp }}/summary.md
+
+  ffmpeg:
+    needs: check
+    if: needs.check.outputs.changed == 'true' && needs.check.outputs.ffmpeg-changed == 'true'
+    uses: ./.github/workflows/ffmpeg.yml
+    with:
+      ref: ${{ needs.check.outputs.branch }}
+
+  test:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    # Xcode 27 is on its own runner image (a public preview); macos-26 stops at Xcode 26.
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.branch }}
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          xcode="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [[ ! -d "$xcode" ]]; then
+            echo "::error::Xcode $XCODE_VERSION isn't on this runner. Installed: $(ls -d /Applications/Xcode*.app | xargs -n1 basename | tr '\n' ' ')"
+            exit 1
+          fi
+          sudo xcode-select --switch "$xcode"
+
+      - name: Run the tests
+        # Ad hoc signed without the hardened runtime: the runner has no development certificate.
+        run: |
+          xcodebuild -project Nab.xcodeproj -scheme Nab -configuration Debug \
+            -derivedDataPath build/DerivedData-tests test \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ENABLE_HARDENED_RUNTIME=NO
+
+  pull-request:
+    needs: [check, ffmpeg, test]
+    if: always() && needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tool-updates-summary
+          path: summary
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.check.outputs.branch }}
+          TITLE: ${{ needs.check.outputs.title }}
+          BASE: ${{ github.event.repository.default_branch }}
+          FFMPEG_RESULT: ${{ needs.ffmpeg.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          result() {
+            case "$1" in
+              success) echo "✅ passed" ;;
+              skipped) echo "not needed" ;;
+              *) echo "❌ $1, see [the run]($RUN_URL)" ;;
+            esac
+          }
+          {
+            cat summary/summary.md
+            echo
+            echo "### Checks"
+            echo
+            echo "- FFmpeg build: $(result "$FFMPEG_RESULT")"
+            echo "- Tests: $(result "$TEST_RESULT")"
+            echo
+            echo "Opened by the weekly Tool updates workflow. Merging changes nothing for people using Nab until the next release: tag one when you're ready."
+          } > body.md
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file body.md

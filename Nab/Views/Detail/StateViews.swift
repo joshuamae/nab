@@ -104,7 +104,7 @@ struct AnalyzingView: View {
                             .controlSize(.large)
                             .keyboardShortcut(.cancelAction)
                     }
-                    if library.toolbox.isSettingUpJavaScript {
+                    if library.toolbox.isWaitingForJavaScriptRuntime {
                         firstRunExplanation
                     }
                 }
@@ -170,6 +170,39 @@ private struct ReadingPlaceholderForm: View {
     }
 }
 
+/// Shown above the choices when YouTube was read without a JavaScript runtime, since some of
+/// its formats may be missing.
+struct MissingRuntimeSection: View {
+    @Environment(LibraryViewModel.self) private var library
+    let item: MediaItemViewModel
+
+    var body: some View {
+        let toolbox = library.toolbox
+        let hasRuntime = toolbox.toolSet?.javaScriptRuntime != nil
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Some formats may be missing", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline)
+                    .symbolRenderingMode(.multicolor)
+                Text(hasRuntime
+                    ? "This link was read before Deno, which YouTube needs to show every format, was ready."
+                    : "YouTube needs Deno, a small download, to show every format, and Nab doesn't have it yet.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button(hasRuntime ? "Read Again" : "Download and Read Again") {
+                        Task { await library.getJavaScriptRuntimeAndReadAgain(item) }
+                    }
+                    .disabled(toolbox.isSettingUpJavaScript || item.download.isActive)
+                    ActivityLine(activity: toolbox.javaScriptActivity, busyText: "Downloading Deno…")
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+}
+
 /// Shown when reading the link failed, in plain language, with a way forward.
 struct FailureView: View {
     @Environment(LibraryViewModel.self) private var library
@@ -194,18 +227,41 @@ struct FailureView: View {
             } actions: {
                 VStack(spacing: 10) {
                     HStack {
-                        if offersUpdate {
+                        switch error.fix {
+                        case .getJavaScriptRuntime?:
+                            Button("Download and Try Again") {
+                                Task { await library.getJavaScriptRuntimeAndReadAgain(item) }
+                            }
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(library.toolbox.isSettingUpJavaScript)
+                            Button("Try Again") { library.retry(item) }
+                        case .chooseFFmpeg?:
+                            Button("Choose FFmpeg…") {
+                                guard let url = ToolFilePanel.choose(.ffmpeg) else { return }
+                                library.chooseFFmpeg(url)
+                                library.retry(item)
+                            }
+                            .keyboardShortcut(.defaultAction)
+                            Button("Try Again") { library.retry(item) }
+                        case .updateYtDlp? where offersUpdate:
                             Button("Update yt-dlp and Try Again") { library.updateYtDlpAndRetry(item) }
                                 .keyboardShortcut(.defaultAction)
                                 .disabled(library.toolbox.ytDlpActivity.isBusy)
                             Button("Try Again") { library.retry(item) }
-                        } else {
+                        default:
                             Button("Try Again") { library.retry(item) }
                                 .keyboardShortcut(.defaultAction)
                         }
                         Button("Remove") { library.requestRemove(item) }
                     }
-                    if offersUpdate {
+                    if library.offersNabsYtDlp(for: error, item: item) {
+                        Button("Try with Nab's yt-dlp") { library.useNabsYtDlp(for: item) }
+                            .buttonStyle(.link)
+                            .help("Reads this link with the yt-dlp built into Nab. Your choice in Settings stays as it is.")
+                    }
+                    if error.fix == .getJavaScriptRuntime {
+                        ActivityLine(activity: library.toolbox.javaScriptActivity, busyText: "Downloading Deno…")
+                    } else if offersUpdate {
                         ActivityLine(activity: library.toolbox.ytDlpActivity, busyText: "Updating yt-dlp…")
                     }
                 }

@@ -25,10 +25,34 @@ final class LibraryViewModel {
     @ObservationIgnored private let settings: SettingsStore
     /// Downloads waiting for a free place, oldest first.
     private var queue: [MediaItemViewModel.ID] = []
+    /// Items the person asked to read and download with Nab's own yt-dlp instead of the one
+    /// chosen in Settings, after it failed them.
+    private var itemsUsingNabsYtDlp: Set<MediaItemViewModel.ID> = []
 
-    init(toolbox: ToolsViewModel = ToolsViewModel(), settings: SettingsStore = UserDefaults.standard) {
+    /// The person's yt-dlp config file, if they have one. Nab ignores it unless they turn on
+    /// `usesConfigFile`.
+    private(set) var configFile: YtDlpConfigFile?
+    /// Whether new links start with the config file's options (Settings ▸ Tools).
+    var usesConfigFile: Bool {
+        didSet { settings.set(usesConfigFile, forKey: Self.usesConfigFileKey) }
+    }
+    static let usesConfigFileKey = "usesYtDlpConfigFile"
+    @ObservationIgnored private let home: URL
+    @ObservationIgnored private let environment: [String: String]
+
+    /// `home` and `environment` are where to look for yt-dlp's config file; tests pass a
+    /// temporary folder.
+    init(
+        toolbox: ToolsViewModel = ToolsViewModel(),
+        settings: SettingsStore = UserDefaults.standard,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) {
         self.toolbox = toolbox
         self.settings = settings
+        self.home = home
+        self.environment = environment
+        usesConfigFile = settings.object(forKey: Self.usesConfigFileKey) as? Bool ?? false
     }
 
     var toolState: ToolState {
@@ -37,6 +61,28 @@ final class LibraryViewModel {
     }
 
     private var client: YtDlpClient? { toolbox.toolSet.map(YtDlpClient.init(tools:)) }
+
+    /// The yt-dlp to use for an item: the one in use, or Nab's own once the person asked for it.
+    private func client(for item: MediaItemViewModel) -> YtDlpClient? {
+        if itemsUsingNabsYtDlp.contains(item.id), let tools = toolbox.toolSetWithNabsYtDlp {
+            return YtDlpClient(tools: tools)
+        }
+        return client
+    }
+
+    // MARK: yt-dlp's config file
+
+    /// Looks for the person's yt-dlp config file. Runs at launch and when Settings opens, so a
+    /// file made since is found.
+    func findConfigFile() async {
+        configFile = await YtDlpConfigFile.find(home: home, environment: environment)
+    }
+
+    /// The config file's options, when the person chose to start new links with them.
+    private var configCommand: PastedCommand? {
+        guard usesConfigFile, let configFile, !optionBrowser.groups.isEmpty else { return nil }
+        return configFile.command(options: optionBrowser.groups.flatMap(\.options))
+    }
 
     var selectedItem: MediaItemViewModel? {
         guard let selectedItemID else { return nil }
@@ -52,6 +98,7 @@ final class LibraryViewModel {
             Task { await self.loadOptionGroups() }
         }
         await toolbox.start()
+        await findConfigFile()
         await loadOptionGroups()
     }
 
@@ -121,7 +168,7 @@ final class LibraryViewModel {
         }
         // Added last to first, so they're listed in the command's order with the first selected.
         for link in command.links.reversed() {
-            addItem(for: link).fill(from: command)
+            addItem(for: link, command: command)
         }
         linkProblem = nil
         return true
@@ -154,11 +201,22 @@ final class LibraryViewModel {
         return true
     }
 
-    /// Selects the item for a normalized link, adding it first if it's new.
+    /// Selects the item for a normalized link, adding it first if it's new, and fills in its
+    /// choices from a pasted command and, when the person chose so, their yt-dlp config file.
     @discardableResult
-    private func addItem(for link: String) -> MediaItemViewModel {
+    private func addItem(for link: String, command: PastedCommand? = nil) -> MediaItemViewModel {
+        let config = configCommand
+        // The config file's options come first, so the pasted command's win where they differ.
+        let effective: PastedCommand? = switch (config, command) {
+        case let (config?, command?): command.following(config)
+        case let (nil, command?): command
+        case let (config?, nil): config
+        case (nil, nil): nil
+        }
         if let existing = items.first(where: { $0.url == link }) {
             selectedItemID = existing.id
+            // A link added again is left as it is, unless a command came with it.
+            if command != nil, let effective { existing.fill(from: effective) }
             return existing
         }
         let item = MediaItemViewModel(url: link)
@@ -169,6 +227,7 @@ final class LibraryViewModel {
         }
         items.insert(item, at: 0)
         selectedItemID = item.id
+        if let effective { item.fill(from: effective) }
         analyze(item)
         return item
     }
@@ -185,23 +244,75 @@ final class LibraryViewModel {
         analyze(item)
     }
 
-    /// Reads a link, first waiting for any first-launch tool download it needs.
+    /// Reads a link, first waiting for the checks of tools the person chose and for a Deno
+    /// download it needs.
     private func analyze(_ item: MediaItemViewModel) {
-        guard toolbox.isSettingUpJavaScript else {
-            if let client { item.analyze(with: client, optionGroups: optionBrowser.groups.isEmpty ? nil : optionBrowser.groups) }
+        // A YouTube link is when Deno is needed, so it's also when a failed download tries again.
+        if JavaScriptRuntime.isNeeded(for: item.url) { toolbox.setUpJavaScriptIfNeeded() }
+        guard toolbox.hasUncheckedChoices || toolbox.isWaitingForJavaScriptRuntime else {
+            read(item)
             return
         }
         Task {
-            await toolbox.waitForSetup()
-            guard items.contains(where: { $0.id == item.id }), let client else { return }
-            item.analyze(with: client, optionGroups: optionBrowser.groups.isEmpty ? nil : optionBrowser.groups)
+            await toolbox.waitForToolChecks()
+            if toolbox.isWaitingForJavaScriptRuntime { await toolbox.waitForSetup() }
+            guard items.contains(where: { $0.id == item.id }) else { return }
+            read(item)
         }
+    }
+
+    private func read(_ item: MediaItemViewModel) {
+        guard let client = client(for: item) else { return }
+        item.analyze(with: client, optionGroups: optionBrowser.groups.isEmpty ? nil : optionBrowser.groups)
     }
 
     /// Whether an error should offer "Update yt-dlp and Try Again": a newer yt-dlp is the likely
     /// fix, and the copy in use is one Nab may update.
     func offersYtDlpUpdate(for error: FriendlyError) -> Bool {
         error.suggestsUpdate && toolbox.canUpdateYtDlp
+    }
+
+    // MARK: Fixes offered on a failure
+
+    /// Whether to offer "Try with Nab's yt-dlp": yt-dlp may be at fault, the copy in use is the
+    /// person's own, and Nab has one. It always works without Homebrew or a Terminal.
+    func offersNabsYtDlp(for error: FriendlyError, item: MediaItemViewModel) -> Bool {
+        error.mayComeFromYtDlp && toolbox.toolSetWithNabsYtDlp != nil && !itemsUsingNabsYtDlp.contains(item.id)
+    }
+
+    /// Reads, or downloads, one item again with Nab's own yt-dlp. The choice in Settings stays
+    /// as it is.
+    func useNabsYtDlp(for item: MediaItemViewModel) {
+        itemsUsingNabsYtDlp.insert(item.id)
+        if case .failed = item.phase {
+            retry(item)
+        } else {
+            startDownload(item)
+        }
+    }
+
+    /// Downloads Deno, then reads the link again so YouTube shows every format.
+    func getJavaScriptRuntimeAndReadAgain(_ item: MediaItemViewModel) async {
+        guard await getJavaScriptRuntime(for: item) else { return }
+        retry(item)
+    }
+
+    /// Downloads Deno, then downloads again with the same choices.
+    func getJavaScriptRuntimeAndDownloadAgain(_ item: MediaItemViewModel) async {
+        guard await getJavaScriptRuntime(for: item) else { return }
+        startDownload(item)
+    }
+
+    /// Whether, after downloading Deno, there's a runtime for the item to use.
+    private func getJavaScriptRuntime(for item: MediaItemViewModel) async -> Bool {
+        if toolbox.toolSet?.javaScriptRuntime == nil { toolbox.setUpJavaScript() }
+        await toolbox.waitForSetup()
+        return toolbox.toolSet?.javaScriptRuntime != nil && items.contains { $0.id == item.id }
+    }
+
+    /// Lets the person choose a copy of FFmpeg when there's none at all.
+    func chooseFFmpeg(_ url: URL) {
+        toolbox.setCustomTool(url, for: .ffmpeg)
     }
 
     /// Updates yt-dlp, then reads the link again if a newer version was installed.
@@ -222,6 +333,7 @@ final class LibraryViewModel {
     func remove(_ item: MediaItemViewModel) {
         item.cancelEverything()
         queue.removeAll { $0 == item.id }
+        itemsUsingNabsYtDlp.remove(item.id)
         if pendingRemoval?.id == item.id { pendingRemoval = nil }
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
         items.remove(at: index)
@@ -267,7 +379,7 @@ final class LibraryViewModel {
 
     /// Starts a download, or queues it when as many are running as the limit allows.
     func startDownload(_ item: MediaItemViewModel) {
-        guard item.canDownload, !item.download.isActive, client != nil else { return }
+        guard item.canDownload, !item.download.isActive, client(for: item) != nil else { return }
         if runningDownloadCount < downloadLimit {
             launch(item)
         } else {
@@ -329,7 +441,7 @@ final class LibraryViewModel {
 
     private func launch(_ item: MediaItemViewModel) {
         queue.removeAll { $0 == item.id }
-        guard let client else { return }
+        guard let client = client(for: item) else { return }
         item.startDownload(with: client)
         if item.download.isRunning {
             downloadAlerts.downloadStarted(in: self)

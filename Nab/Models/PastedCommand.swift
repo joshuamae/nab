@@ -109,6 +109,16 @@ struct PastedCommand: Equatable, Sendable {
         var id: String { words }
     }
 
+    /// Where the options came from, for the note above the choices.
+    enum Origin: Equatable, Sendable {
+        case pasted
+        /// yt-dlp's config file, which Settings ▸ Tools can apply to new links.
+        case configFile
+        /// The config file's options, then a pasted command's, which win where they differ.
+        case configFileAndPasted
+    }
+
+    var origin: Origin = .pasted
     var links: [String] = []
     /// Options yt-dlp has, in the order they were written.
     var settings: [Setting] = []
@@ -234,6 +244,17 @@ struct PastedCommand: Equatable, Sendable {
         return metavar.split(separator: " ").count
     }
 
+    /// This command's options after those of an earlier one (the config file), so that, as in
+    /// yt-dlp, the later spelling of an option wins.
+    func following(_ earlier: PastedCommand) -> PastedCommand {
+        var combined = self
+        combined.origin = .configFileAndPasted
+        combined.settings = earlier.settings + settings
+        combined.leftOut = earlier.leftOut + leftOut
+        combined.notUnderstood = earlier.notUnderstood + notUnderstood
+        return combined
+    }
+
     /// Word processors turn `--` into a dash; read them back as yt-dlp's hyphens.
     private static func normalizedDashes(_ word: String) -> String {
         if word.hasPrefix("\u{2014}") || word.hasPrefix("\u{2013}\u{2013}") {
@@ -243,8 +264,8 @@ struct PastedCommand: Equatable, Sendable {
         return word
     }
 
-    /// Options that run another program. A pasted command can come from anywhere, so these
-    /// are only ever set on purpose, in All Options.
+    /// Options that run another program. A pasted command can come from anywhere, and a config
+    /// file applies to every link, so these are only ever set on purpose, in All Options.
     static let runsOtherPrograms: Set<String> = [
         "--exec", "--exec-before-download", "--netrc-cmd", "--downloader", "--downloader-args",
         "--use-postprocessor", "--plugin-dirs",
@@ -266,7 +287,7 @@ struct PastedCommand: Equatable, Sendable {
     static func leftOutReason(for option: YtDlpOption, valueCount: Int) -> String? {
         let flag = option.flag
         if runsOtherPrograms.contains(flag) {
-            return "Runs another program. A pasted command can come from anywhere, so set this in All Options yourself if you mean it."
+            return "Runs another program. Nab never sets one from text it reads, so set this in All Options yourself if you mean it."
         }
         if choosesTools.contains(flag) { return "Nab uses the tools chosen in Settings ▸ Tools." }
         if updatesYtDlp.contains(flag) { return "Nab keeps yt-dlp up to date itself." }
@@ -282,6 +303,7 @@ struct PastedCommand: Equatable, Sendable {
 
 /// What became of a pasted command's parts, for the note above the item's choices.
 struct ImportReport: Equatable, Sendable {
+    var origin: PastedCommand.Origin = .pasted
     /// Options set in All Options, as written.
     var inAllOptions: [String] = []
     /// Plain-language notes on parts the everyday choices couldn't take exactly.

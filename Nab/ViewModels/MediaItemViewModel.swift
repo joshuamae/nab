@@ -30,6 +30,9 @@ final class MediaItemViewModel: Identifiable {
     private(set) var pastedCommand: PastedCommand?
     /// What became of a pasted command's parts, shown above the choices until dismissed.
     private(set) var importReport: ImportReport?
+    /// Set when YouTube was read without a JavaScript runtime, so some formats may be missing.
+    /// The choices then offer to download Deno and read the link again.
+    private(set) var lacksJavaScriptRuntime = false
 
     private var analysisTask: Task<Void, Never>?
 
@@ -58,14 +61,16 @@ final class MediaItemViewModel: Identifiable {
     func analyze(with client: YtDlpClient, optionGroups: [YtDlpOptionGroup]?) {
         analysisTask?.cancel()
         phase = .analyzing
+        let hasRuntime = client.tools.javaScriptRuntime != nil
+        let lacksRuntime = !hasRuntime && JavaScriptRuntime.isNeeded(for: url)
         analysisTask = Task { [weak self, url] in
             do {
                 let (report, catalog) = try await client.analyze(url)
-                self?.apply(report: report, catalog: catalog, optionGroups: optionGroups)
+                self?.apply(report: report, catalog: catalog, optionGroups: optionGroups, readWithoutJavaScriptRuntime: !hasRuntime)
             } catch is CancellationError {
                 return
             } catch {
-                self?.phase = .failed(.explain(error))
+                self?.phase = .failed(.explain(error, lacksJavaScriptRuntime: lacksRuntime))
             }
         }
     }
@@ -77,14 +82,18 @@ final class MediaItemViewModel: Identifiable {
 
     /// Sets up the choices for a report. `analyze` calls this when yt-dlp answers; tests call it
     /// with a fixture.
-    func apply(report: MediaReport, catalog: FormatCatalog, optionGroups: [YtDlpOptionGroup]?) {
+    func apply(report: MediaReport, catalog: FormatCatalog, optionGroups: [YtDlpOptionGroup]?, readWithoutJavaScriptRuntime: Bool = false) {
         self.report = report
+        lacksJavaScriptRuntime = readWithoutJavaScriptRuntime && JavaScriptRuntime.isNeeded(forExtractor: report.extractor)
         summary = MediaSummary(report: report, catalog: report.kind == .playlist ? nil : catalog)
         options = DownloadOptionsViewModel(report: report)
         if report.kind == .playlist {
             playlist = PlaylistChoicesViewModel(entries: report.entries)
         } else if catalog.hasVideo || catalog.hasAudio {
             format = FormatChoicesViewModel(catalog: catalog)
+        } else if lacksJavaScriptRuntime {
+            phase = .failed(.missingJavaScriptRuntime(details: ""))
+            return
         } else {
             phase = .failed(FriendlyError(
                 title: "Nothing to download",
@@ -120,7 +129,10 @@ final class MediaItemViewModel: Identifiable {
         guard let command = pastedCommand, phase == .ready, let options else { return }
         pastedCommand = nil
         let applier = PastedCommandApplier(format: format, playlist: playlist, options: options, advanced: advanced)
-        importReport = applier.apply(command)
+        let report = applier.apply(command)
+        // Every new link starts from the config file, so a note only appears when something in
+        // it didn't go into the everyday choices.
+        importReport = report.origin == .configFile && report.isClean ? nil : report
     }
 
     // MARK: The command
@@ -195,11 +207,13 @@ final class MediaItemViewModel: Identifiable {
 
     func startDownload(with client: YtDlpClient) {
         guard let spec = commandSpec else { return }
+        let needsRuntime = JavaScriptRuntime.isNeeded(for: url) || JavaScriptRuntime.isNeeded(forExtractor: report?.extractor)
         download.start(
             client: client,
             arguments: spec.arguments,
             expectedStreams: format?.expectedStreams ?? [],
-            isPlaylist: isPlaylist
+            isPlaylist: isPlaylist,
+            lacksJavaScriptRuntime: needsRuntime && client.tools.javaScriptRuntime == nil
         )
     }
 

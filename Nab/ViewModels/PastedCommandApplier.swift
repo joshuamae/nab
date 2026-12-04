@@ -103,7 +103,7 @@ struct PastedCommandApplier {
     }
 
     func apply(_ command: PastedCommand) -> ImportReport {
-        var report = ImportReport(leftOut: command.leftOut, notUnderstood: command.notUnderstood)
+        var report = ImportReport(origin: command.origin, leftOut: command.leftOut, notUnderstood: command.notUnderstood)
         if let stoppedAt = command.stoppedAt {
             report.notes.append("Only the yt-dlp command was read. What came after “\(stoppedAt)” is for the shell, so it was left out.")
         }

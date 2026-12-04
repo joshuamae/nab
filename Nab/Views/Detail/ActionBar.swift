@@ -97,7 +97,7 @@ private struct DownloadStatus: View {
                 title: download.stage, detail: download.detail
             )
         case .failed(let error):
-            DownloadFailure(error: error)
+            DownloadFailure(item: item, error: error)
         }
     }
 
@@ -227,6 +227,7 @@ private struct SavedFileChip: View {
 
 private struct DownloadFailure: View {
     @Environment(LibraryViewModel.self) private var library
+    let item: MediaItemViewModel
     let error: FriendlyError
     @State private var showsDetails = false
 
@@ -236,18 +237,29 @@ private struct DownloadFailure: View {
                 title: error.title,
                 detail: [error.message, error.suggestion].compactMap { $0 }.joined(separator: " ")
             )
-            if library.offersYtDlpUpdate(for: error) {
+            if error.fix == .getJavaScriptRuntime {
+                ActivityLine(activity: library.toolbox.javaScriptActivity, busyText: "Downloading Deno…")
+                    .font(.callout)
+            } else if library.offersYtDlpUpdate(for: error) {
                 ActivityLine(activity: library.toolbox.ytDlpActivity, busyText: "Updating yt-dlp…")
                     .font(.callout)
             }
-            if !error.details.isEmpty {
-                Button("Details") { showsDetails = true }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
-                    .accessibilityLabel("Show yt-dlp's message")
-                    .popover(isPresented: $showsDetails) {
-                        ErrorDetailsView(details: error.details)
-                    }
+            HStack(spacing: 12) {
+                if library.offersNabsYtDlp(for: error, item: item) {
+                    Button("Try with Nab's yt-dlp") { library.useNabsYtDlp(for: item) }
+                        .buttonStyle(.link)
+                        .controlSize(.small)
+                        .help("Downloads with the yt-dlp built into Nab. Your choice in Settings stays as it is.")
+                }
+                if !error.details.isEmpty {
+                    Button("Details") { showsDetails = true }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                        .accessibilityLabel("Show yt-dlp's message")
+                        .popover(isPresented: $showsDetails) {
+                            ErrorDetailsView(details: error.details)
+                        }
+                }
             }
         }
     }
@@ -321,6 +333,27 @@ private struct DownloadButtons: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .disabled(download.files.isEmpty)
+            case .failed(let error) where error.fix == .getJavaScriptRuntime:
+                Button("Try Again") { library.startDownload(item) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                Button("Download Deno and Try Again") {
+                    Task { await library.getJavaScriptRuntimeAndDownloadAgain(item) }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(library.toolbox.isSettingUpJavaScript)
+            case .failed(let error) where error.fix == .chooseFFmpeg:
+                Button("Try Again") { library.startDownload(item) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                Button("Choose FFmpeg…") {
+                    guard let url = ToolFilePanel.choose(.ffmpeg) else { return }
+                    library.chooseFFmpeg(url)
+                    library.startDownload(item)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
             case .failed(let error) where library.offersYtDlpUpdate(for: error):
                 Button("Try Again") { library.startDownload(item) }
                     .buttonStyle(.bordered)

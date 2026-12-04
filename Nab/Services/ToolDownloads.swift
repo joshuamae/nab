@@ -171,16 +171,19 @@ struct ToolInstaller: Sendable {
     }
 }
 
+/// A tool release to install: its version, its download and the download's SHA-256.
+struct ToolRelease: Equatable, Sendable {
+    let version: ToolVersion
+    let archive: URL
+    let sha256: String
+}
+
 /// Finds yt-dlp's newest release for a channel and the checksum for its Mac download.
 struct YtDlpReleases: Sendable {
     static let archiveName = "yt-dlp_macos.zip"
     static let checksumsName = "SHA2-256SUMS"
 
-    struct Release: Equatable, Sendable {
-        let version: ToolVersion
-        let archive: URL
-        let sha256: String
-    }
+    typealias Release = ToolRelease
 
     let fetcher: any ToolFetching
 
@@ -202,6 +205,53 @@ struct YtDlpReleases: Sendable {
             throw ToolInstallError.missingAsset("a checksum for \(Self.archiveName)")
         }
         return Release(version: version, archive: archive.browserDownloadURL, sha256: sha256)
+    }
+}
+
+/// Finds Deno's newest release within one major version, and the checksum for this Mac's
+/// download.
+///
+/// Only one major version is followed: a new one can change how Deno runs scripts, so it waits
+/// for a Nab release that pins it.
+struct DenoReleases: Sendable {
+    /// Deno publishes a release every week or two, so the latest 30 reach back months.
+    static let releasesURL = URL(string: "https://api.github.com/repos/denoland/deno/releases?per_page=30")!
+
+    /// The download for the processor this copy of the app runs on.
+    static var archiveName: String {
+        #if arch(arm64)
+        "deno-aarch64-apple-darwin.zip"
+        #else
+        "deno-x86_64-apple-darwin.zip"
+        #endif
+    }
+
+    let fetcher: any ToolFetching
+
+    @concurrent
+    func latest(major: Int, archiveName: String = DenoReleases.archiveName) async throws -> ToolRelease {
+        let checksumName = archiveName + ".sha256sum"
+        let releases = try JSONDecoder().decode([GitHubRelease].self, from: try await fetcher.data(from: Self.releasesURL))
+        // The newest stable release of that major version with this Mac's download and its
+        // checksum. One published moments ago may still be uploading its files.
+        let newest = releases
+            .filter(\.isStable)
+            .compactMap { release in ToolVersion(release.tagName).map { (version: $0, release: release) } }
+            .filter { $0.version.components.first == major }
+            .sorted { $0.version > $1.version }
+            .lazy
+            .compactMap { candidate -> (version: ToolVersion, archive: URL, checksums: URL)? in
+                guard let archive = candidate.release.asset(named: archiveName),
+                      let checksums = candidate.release.asset(named: checksumName) else { return nil }
+                return (candidate.version, archive.browserDownloadURL, checksums.browserDownloadURL)
+            }
+            .first
+        guard let newest else { throw ToolInstallError.missingAsset(archiveName) }
+        let list = Checksums.parse(String(decoding: try await fetcher.data(from: newest.checksums), as: UTF8.self))
+        guard let sha256 = list[archiveName] else {
+            throw ToolInstallError.missingAsset("a checksum for \(archiveName)")
+        }
+        return ToolRelease(version: newest.version, archive: newest.archive, sha256: sha256)
     }
 }
 

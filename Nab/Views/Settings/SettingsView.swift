@@ -98,7 +98,8 @@ private struct ToolSettings: View {
 
             Section("Updates") {
                 @Bindable var toolbox = toolbox
-                if toolbox.resolved[.ytDlp]?.source == .builtIn {
+                switch toolbox.resolved[.ytDlp]?.source {
+                case .builtIn?:
                     Toggle(isOn: $toolbox.keepsYtDlpUpdated) {
                         Text("Keep yt-dlp up to date automatically")
                         Text("Sites change often. The app checks once a day and installs new versions of the built-in yt-dlp in the background.")
@@ -109,8 +110,25 @@ private struct ToolSettings: View {
                         Text("yt-dlp releases")
                         Text("Nightly builds get fixes for sites days before a stable release.")
                     }
+                case .homebrew?:
+                    Toggle(isOn: $toolbox.keepsYtDlpUpdated) {
+                        Text("Look for a newer yt-dlp once a day")
+                        Text("Nab only looks. Homebrew updates it when you click Update with Homebrew.")
+                    }
+                case .custom?, nil:
+                    EmptyView()
                 }
                 YtDlpUpdateRow(toolbox: toolbox)
+                if toolbox.resolved[.javaScript]?.source == .builtIn {
+                    Toggle(isOn: $toolbox.keepsDenoUpdated) {
+                        Text("Keep Deno up to date automatically")
+                        Text("The app checks once a week and installs new versions of the built-in Deno in the background.")
+                    }
+                }
+            }
+
+            if let configFile = library.configFile {
+                ConfigFileSection(configFile: configFile)
             }
 
             Section {
@@ -137,10 +155,41 @@ private struct ToolSettings: View {
         .formStyle(.grouped)
         .scrollDisabled(true)
         .fixedSize(horizontal: false, vertical: true)
+        // A config file made since launch shows up here.
+        .task { await library.findConfigFile() }
     }
 
     /// The same copyright line the About window shows.
     private static let copyright = Bundle.main.object(forInfoDictionaryKey: "NSHumanReadableCopyright") as? String ?? ""
+}
+
+/// yt-dlp's own config file: ignored, unless the person starts new links with its options.
+private struct ConfigFileSection: View {
+    @Environment(LibraryViewModel.self) private var library
+    let configFile: YtDlpConfigFile
+
+    var body: some View {
+        @Bindable var library = library
+        Section {
+            Toggle(isOn: $library.usesConfigFile) {
+                Text("Use for new links")
+                Text("Nab ignores this file, so a download does only what Nab shows. Turn this on to start each new link with the file's options. They appear in its choices and All Options.")
+            }
+            LabeledContent("File") {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([configFile.url])
+                } label: {
+                    Text((configFile.url.path as NSString).abbreviatingWithTildeInPath)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .buttonStyle(.link)
+                .help(configFile.url.path)
+            }
+        } header: {
+            Text("yt-dlp Config File")
+        }
+    }
 }
 
 /// One tool: where it comes from, its version, and where it is.
@@ -179,8 +228,15 @@ private struct ToolRow: View {
         if kind == .javaScript, toolbox.isSettingUpJavaScript {
             ActivityLine(activity: toolbox.javaScriptActivity, busyText: "Downloading Deno…")
         } else if let tool {
-            Text(toolbox.versionText(for: kind) ?? "Checking…")
-                .foregroundStyle(.secondary)
+            if let problem = toolbox.problems[kind] {
+                Label("It \(problem).", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
+                    .frame(maxWidth: 220, alignment: .trailing)
+            } else {
+                Text(toolbox.versionText(for: kind) ?? (toolbox.hasChecked(kind) ? "Version unknown" : "Checking…"))
+                    .foregroundStyle(.secondary)
+            }
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([tool.url])
             } label: {
@@ -228,22 +284,7 @@ private struct ToolRow: View {
     }
 
     private func chooseFile() {
-        let panel = NSOpenPanel()
-        panel.title = "Choose \(kind.displayName)"
-        panel.message = "Choose the \(kind.displayName) program to use. Press Shift-Command-G to type a folder such as /usr/local/bin."
-        panel.prompt = "Use"
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.showsHiddenFiles = true
-        panel.treatsFilePackagesAsDirectories = true
-        if panel.runModal() == .OK, let url = panel.url {
-            guard FileManager.default.isExecutableFile(atPath: url.path) else {
-                NSSound.beep()
-                return
-            }
-            toolbox.setCustomTool(url, for: kind)
-        }
+        if let url = ToolFilePanel.choose(kind) { toolbox.setCustomTool(url, for: kind) }
     }
 
     /// Where the tool lives, short enough for one line. The full path is in the tooltip.

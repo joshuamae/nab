@@ -11,11 +11,8 @@ struct ImportNoteSection: View {
         Section {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
-                    Label(
-                        report.isClean ? "Filled in from the pasted command" : "Filled in from the pasted command, with some differences",
-                        systemImage: "terminal"
-                    )
-                    .font(.headline)
+                    Label(heading, systemImage: report.origin == .configFile ? "doc.text" : "terminal")
+                        .font(.headline)
                     Spacer()
                     Button("Dismiss") { item.dismissImportReport() }
                         .buttonStyle(.link)
@@ -67,6 +64,15 @@ struct ImportNoteSection: View {
             .padding(.vertical, 4)
             .accessibilityElement(children: .contain)
         }
+    }
+
+    private var heading: String {
+        let source = switch report.origin {
+        case .pasted: "the pasted command"
+        case .configFile: "your yt-dlp config file"
+        case .configFileAndPasted: "your yt-dlp config file and the pasted command"
+        }
+        return report.isClean ? "Filled in from \(source)" : "Filled in from \(source), with some differences"
     }
 }
 

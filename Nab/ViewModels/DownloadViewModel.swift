@@ -42,7 +42,9 @@ final class DownloadViewModel {
     /// Running, or waiting in the queue to run.
     var isActive: Bool { isRunning || isQueued }
 
-    func start(client: YtDlpClient, arguments: [String], expectedStreams: [ExpectedStream], isPlaylist: Bool) {
+    /// `lacksJavaScriptRuntime` says the site needs a JavaScript runtime and there's none, so a
+    /// failure is explained as that.
+    func start(client: YtDlpClient, arguments: [String], expectedStreams: [ExpectedStream], isPlaylist: Bool, lacksJavaScriptRuntime: Bool = false) {
         guard !isRunning else { return }
         begin(expectedStreams: expectedStreams, isPlaylist: isPlaylist)
 
@@ -57,7 +59,7 @@ final class DownloadViewModel {
             } catch is CancellationError {
                 self?.finish(.cancelled)
             } catch {
-                self?.finish(Task.isCancelled ? .cancelled : .failed(.explain(error)))
+                self?.finish(Task.isCancelled ? .cancelled : .failed(.explain(error, lacksJavaScriptRuntime: lacksJavaScriptRuntime)))
             }
         }
     }
