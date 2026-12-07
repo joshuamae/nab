@@ -75,14 +75,14 @@ EOF
 
 readonly DEPLOYMENT_TARGET=15.0
 
-readonly FFMPEG_VERSION=9.0.2
+readonly FFMPEG_VERSION=9.0.3
 readonly FFMPEG_ARCHIVE="ffmpeg-${FFMPEG_VERSION}.tar.xz"
-readonly FFMPEG_SHA256=8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
+readonly FFMPEG_SHA256=ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da
 readonly FFMPEG_URLS="https://ffmpeg.org/releases/${FFMPEG_ARCHIVE}"
 
-readonly DAV1D_VERSION=1.5.4
+readonly DAV1D_VERSION=1.5.5
 readonly DAV1D_ARCHIVE="dav1d-${DAV1D_VERSION}.tar.xz"
-readonly DAV1D_SHA256=686616b7c69eb88d44459391ab25cac13b6647a3b288835c5784e71c1514a5c5
+readonly DAV1D_SHA256=ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e
 readonly DAV1D_URLS="https://downloads.videolan.org/pub/videolan/dav1d/${DAV1D_VERSION}/${DAV1D_ARCHIVE}"
 
 readonly OPUS_VERSION=1.6.1
