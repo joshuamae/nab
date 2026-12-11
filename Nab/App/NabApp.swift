@@ -10,6 +10,9 @@ struct NabApp: App {
         Window("Nab", id: "main") {
             MainWindow()
                 .environment(library)
+                // nab://add?url=… from a bookmarklet or another app. Links that arrive while
+                // Nab is starting wait in the library until it's ready.
+                .onOpenURL { library.open($0) }
                 .task {
                     guard !AppEnvironment.isRunningTests else { return }
                     appDelegate.library = library

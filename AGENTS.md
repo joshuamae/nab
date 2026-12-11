@@ -98,12 +98,12 @@ scripts/collect-reports.sh yt-dlp-help
   - `SPARKLE_FEED_URL` and `SPARKLE_PUBLIC_ED_KEY` are empty build settings; the release workflow fills them in, so only release builds check for app updates.
 - `Nab/` – the app, in MVVM layers:
   - `App/` – the app entry point, its single main window, the menu commands and the Sparkle updater (`AppUpdater`)
-  - `Models/` – plain value types: the decoded yt-dlp report, the format catalog, codecs and containers, the command builder, the `--help` parser, the pasted-command reader (`PastedCommand`), progress events and plain-language errors
+  - `Models/` – plain value types: the decoded yt-dlp report, the format catalog, codecs and containers, the command builder, the `--help` parser, the pasted-command reader (`PastedCommand`), links sent by other apps (`IncomingLink`), progress events and plain-language errors
   - `Services/` – running yt-dlp (`ChildProcess`, `YtDlpClient`), finding the tools (`ToolLocator`, `DownloadedToolStore`) and downloading them (`ToolDownloads`: `ToolInstaller`, `YtDlpReleases`, `Homebrew`)
   - `ViewModels/` – `@MainActor @Observable` classes; each choice is its own property and derived values are cached, never computed in a view's `body`
   - `Views/` – SwiftUI views grouped by area: `Sidebar/`, `Detail/`, `Inspector/` (All Options), `Settings/` and shared `Components/`
   - `Resources/BundledTools.json` – the pinned yt-dlp and Deno downloads (version, URL, SHA-256), read by the scripts and the app
-  - `Info.plist` – only the Sparkle keys; everything else is generated from build settings
+  - `Info.plist` – the Sparkle keys, the `nab://` URL scheme and the Services menu's "Download with Nab"; everything else is generated from build settings
   - `AppIcon.icon` – the app icon, an Icon Composer document. Its layers are SVG files in `Assets/`, and `icon.json` sets the background and glass. Open it in Icon Composer to edit it. Xcode also builds a flat version of it for macOS 15.
 - `NabTests/` – unit tests for the models and view models, with hand-written yt-dlp JSON fixtures in `Fixtures.swift`
   - `Reports/` – what yt-dlp really reported for a 4K HDR video, a livestream, a dubbed video, a Short, a playlist, a channel's list of playlists and an archive.org file, trimmed by `scripts/collect-reports.sh`, plus the bundled yt-dlp's `--help` (`yt-dlp-help.txt`). Read them with `Fixtures.realReport(_:)` and `Fixtures.realOptionGroups()`.
