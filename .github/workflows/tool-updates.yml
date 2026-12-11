@@ -30,7 +30,9 @@ env:
 
 jobs:
   check:
-    runs-on: macos-26
+    # macOS for the script's BSD tools (sed, plutil, ditto). The xcode-27 image rather than
+    # macos-26, whose Macs are often scarce (see ffmpeg.yml); it has gpg and the GitHub CLI too.
+    runs-on: xcode-27
     permissions:
       contents: write
       pull-requests: read

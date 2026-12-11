@@ -22,8 +22,9 @@
 #             path: build/tools
 #         - run: chmod +x build/tools/ffmpeg/ffmpeg build/tools/ffmpeg/ffprobe
 #
-# The build is cached by the script's contents, so it reruns only when
-# scripts/build-ffmpeg.sh (its versions, checksums or flags) changes.
+# The build is cached by the script's contents and the Xcode version, so it reruns
+# only when scripts/build-ffmpeg.sh (its versions, checksums or flags) or
+# XCODE_VERSION changes.
 
 name: FFmpeg
 
@@ -55,11 +56,16 @@ on:
 permissions:
   contents: read
 
+env:
+  XCODE_VERSION: "27.2"
+
 jobs:
   build:
     name: Build universal FFmpeg
-    # Apple silicon; the x86_64 half is cross-compiled.
-    runs-on: macos-26
+    # Apple silicon; the x86_64 half is cross-compiled. On the xcode-27 image, like the release,
+    # rather than macos-26: GitHub's macos-26 Macs are often scarce, and builds waiting for one
+    # were dropped from the queue. This also builds FFmpeg with the same Xcode as the app.
+    runs-on: xcode-27
     timeout-minutes: 120
     outputs:
       artifact-name: ffmpeg-macos
@@ -70,6 +76,15 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
+      - name: Select Xcode
+        run: |
+          xcode="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [[ ! -d "$xcode" ]]; then
+            echo "::error::Xcode $XCODE_VERSION isn't on this runner. Installed: $(ls -d /Applications/Xcode*.app | xargs -n1 basename | tr '\n' ' ')"
+            exit 1
+          fi
+          sudo xcode-select --switch "$xcode"
+
       - name: Restore cached build
         id: cache
         uses: actions/cache@v6
@@ -77,7 +92,7 @@ jobs:
           path: |
             build/tools/ffmpeg
             build/tools/licenses/FFmpeg
-          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
 
       - name: Install build tools
         if: steps.cache.outputs.cache-hit != 'true'
