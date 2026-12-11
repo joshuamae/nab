@@ -94,7 +94,7 @@ scripts/collect-reports.sh yt-dlp-help
 - `AGENTS.md` – this file
 - `CLAUDE.md` – imports this file
 - `Nab.xcodeproj` – the Xcode project and its shared `Nab` scheme. Its folders are synchronized groups, so a new file inside `Nab/` or `NabTests/` is built without editing the project. Deployment target macOS 15.0, App Sandbox off, hardened runtime on. Local builds sign with the developer's team; releases sign with Developer ID in CI.
-  - The app target's last build phase, **Embed Tools**, runs `scripts/embed-tools.sh`. Script sandboxing is off for the app target only, because the phase copies whole folders and signs with the keychain.
+  - The app target's last build phase, **Embed Tools**, runs `scripts/embed-tools.sh`. Script sandboxing is off for the app target only, because the phase copies whole folders and signs with the keychain. It also signs the helpers inside Sparkle.framework, which Xcode leaves with Sparkle's ad hoc signature and notarization rejects. The release workflow checks that every binary in the app carries Developer ID and a secure timestamp before it notarizes.
   - `SPARKLE_FEED_URL` and `SPARKLE_PUBLIC_ED_KEY` are empty build settings; the release workflow fills them in, so only release builds check for app updates.
 - `Nab/` – the app, in MVVM layers:
   - `App/` – the app entry point, its single main window, the menu commands and the Sparkle updater (`AppUpdater`)

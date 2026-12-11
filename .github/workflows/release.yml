@@ -122,11 +122,20 @@ jobs:
           echo "Version $shown, build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=2 "$app" 2>&1 | grep -E "Authority=Developer ID Application|Timestamp="
-          for tool in Contents/Resources/yt-dlp/yt-dlp_macos Contents/Helpers/ffmpeg/ffmpeg Contents/Helpers/ffmpeg/ffprobe; do
-            codesign --verify --strict "$app/$tool"
-            codesign --display --verbose=2 "$app/$tool" 2>&1 | grep -q "Authority=Developer ID Application" \
-              || { echo "::error::$tool isn't signed with Developer ID."; exit 1; }
-          done
+          # Notarization needs every program in the app signed with Developer ID and a secure
+          # timestamp. codesign --verify accepts ad hoc signatures too, so check each one here,
+          # before anything is sent to Apple.
+          unsigned=0
+          while IFS= read -r -d '' file; do
+            file -b "$file" | grep -q "Mach-O" || continue
+            info="$(codesign --display --verbose=2 "$file" 2>&1 || true)"
+            if ! grep -q "^Authority=Developer ID Application" <<< "$info" || ! grep -q "^Timestamp=" <<< "$info"; then
+              echo "::error::${file#"$app/"} isn't signed with Developer ID and a secure timestamp."
+              unsigned=$((unsigned + 1))
+            fi
+          done < <(find "$app" -type f -print0)
+          [[ $unsigned -eq 0 ]] || exit 1
+          echo "Every program in the app is signed with Developer ID and a secure timestamp."
           "$app/Contents/Resources/yt-dlp/yt-dlp_macos" --version
           "$app/Contents/Helpers/ffmpeg/ffmpeg" -hide_banner -version | head -1
 

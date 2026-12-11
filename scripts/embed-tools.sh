@@ -8,6 +8,8 @@
 #              codesign only allows signed code in Helpers, so the folder lives in Resources;
 #              each binary in it is still signed and checked by notarization)
 #   licenses -> Contents/Resources/Licenses/  (with Nab's own LICENSE in Licenses/Nab/)
+#   Sparkle  -> re-signs the helpers inside Contents/Frameworks/Sparkle.framework, which Xcode
+#              leaves with Sparkle's ad hoc signature (notarization rejects them)
 #
 # Downloading happens elsewhere (scripts/fetch-tools.sh, scripts/build-ffmpeg.sh) so a build
 # never reaches the network. Without the tools, a local build warns and the app falls back to
@@ -37,10 +39,11 @@ if [[ "$identity" != "-" && "$CONFIGURATION" == "Release" ]]; then
     timestamp="--timestamp"
 fi
 
-sign() {
-    local output
-    if ! output="$(codesign --force --options runtime "$timestamp" --sign "$identity" "$1" 2>&1)"; then
-        echo "error: couldn't sign ${1#"$contents/"}: $output"
+sign() { # path [more codesign options]
+    local target="$1" output
+    shift
+    if ! output="$(codesign --force --options runtime "$timestamp" --sign "$identity" "$@" "$target" 2>&1)"; then
+        echo "error: couldn't sign ${target#"$contents/"}: $output"
         exit 1
     fi
 }
@@ -48,6 +51,27 @@ sign() {
 is_macho() {
     [[ -f "$1" && ! -L "$1" ]] && file -b "$1" | grep -q "Mach-O"
 }
+
+# Sparkle ships its helpers (Installer.xpc, Downloader.xpc, Autoupdate, Updater.app) with an ad
+# hoc signature. Xcode re-signs Sparkle.framework when it embeds it, but not the helpers inside it,
+# so sign them the way Sparkle's documentation lists, innermost first, then the framework again.
+# Not with --deep: Downloader.xpc keeps an entitlement the others must not get. This runs on every
+# build, before the check below, because Xcode copies the framework again whenever it changes.
+sparkle="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/Sparkle.framework"
+if [[ -d "$sparkle/Versions/Current" ]]; then
+    sparkle_code="$(cd "$sparkle/Versions/Current" && pwd -P)"
+    for helper in XPCServices/Installer.xpc XPCServices/Downloader.xpc Autoupdate Updater.app; do
+        if [[ ! -e "$sparkle_code/$helper" ]]; then
+            continue
+        elif [[ "$helper" == XPCServices/Downloader.xpc ]]; then
+            sign "$sparkle_code/$helper" --preserve-metadata=entitlements
+        else
+            sign "$sparkle_code/$helper"
+        fi
+    done
+    sign "$sparkle"
+    echo "Signed Sparkle's helpers"
+fi
 
 # Skip the copy and signing when nothing changed since the last build.
 stamp_file="$DERIVED_FILE_DIR/embed-tools.stamp"
