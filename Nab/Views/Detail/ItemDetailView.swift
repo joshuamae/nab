@@ -6,7 +6,11 @@ struct ItemDetailView: View {
 
     var body: some View {
         switch item.phase {
-        // A link put back from the last launch is read as soon as it's opened.
+        // A download that finished before Nab quit is shown as it was saved, without reading
+        // the link again.
+        case .restored where item.download.state == .finished:
+            SavedDownloadView(item: item)
+        // Any other link put back from the last launch is read a moment after it's opened.
         case .restored, .analyzing:
             AnalyzingView(item: item)
         case .failed(let error):

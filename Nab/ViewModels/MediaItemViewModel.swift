@@ -42,8 +42,13 @@ final class MediaItemViewModel: Identifiable {
     private var restoredItem: SavedItem?
     /// Options saved in All Options, waiting for the option list.
     private var pendingAllOptions: [SavedOption]?
+    /// A command saved at the last launch before the link was read, waiting for the report
+    /// and the option list.
+    private var restoredCommand: SavedCommand?
 
     private var analysisTask: Task<Void, Never>?
+    /// Called when reading the link ends, read or failed, but not when it's cancelled.
+    @ObservationIgnored var onReadEnded: (@MainActor () -> Void)?
 
     init(id: UUID = UUID(), url: String) {
         self.id = id
@@ -55,9 +60,13 @@ final class MediaItemViewModel: Identifiable {
         id = saved.id
         url = saved.link
         restoredItem = saved
+        restoredCommand = saved.pendingCommand
         phase = saved.readingError.map(Phase.failed) ?? .restored
         download.restore(saved.download)
     }
+
+    /// Put back from the last launch and not read since, so its choices are still the saved ones.
+    var isAwaitingFirstRead: Bool { restoredItem != nil }
 
     var title: String { summary?.title ?? restoredItem?.title ?? url }
     var thumbnailURL: URL? { summary?.thumbnailURL ?? restoredItem?.thumbnailURL }
@@ -92,6 +101,7 @@ final class MediaItemViewModel: Identifiable {
             } catch {
                 self?.phase = .failed(.explain(error, lacksJavaScriptRuntime: lacksRuntime))
             }
+            self?.onReadEnded?()
         }
     }
 
@@ -131,14 +141,17 @@ final class MediaItemViewModel: Identifiable {
         if advanced == nil, let optionGroups { advanced = AdvancedOptionsViewModel(groups: optionGroups) }
         phase = .ready
         applyRestoredChoices()
+        applyRestoredCommand(optionGroups)
         applyPastedCommand()
     }
 
     func installOptionGroups(_ groups: [YtDlpOptionGroup]) {
-        if advanced == nil, phase == .ready {
+        guard phase == .ready else { return }
+        if advanced == nil {
             advanced = AdvancedOptionsViewModel(groups: groups)
             applyPendingAllOptions()
         }
+        applyRestoredCommand(groups)
     }
 
     // MARK: Between launches
@@ -155,6 +168,7 @@ final class MediaItemViewModel: Identifiable {
             statusLine: phase == .ready ? statusLine : restoredItem?.statusLine,
             readingError: readingError,
             choices: currentChoices ?? restoredItem?.choices,
+            pendingCommand: pastedCommand.map(SavedCommand.init(keeping:)) ?? restoredCommand,
             download: download.saved
         )
     }
@@ -188,11 +202,20 @@ final class MediaItemViewModel: Identifiable {
         advanced.restore(saved)
     }
 
+    /// Fills in the choices from a command saved before the link was read, once there's an
+    /// option list to match its options to.
+    private func applyRestoredCommand(_ groups: [YtDlpOptionGroup]?) {
+        guard let saved = restoredCommand, phase == .ready, let groups else { return }
+        fill(from: saved.command(options: groups.flatMap(\.options)))
+    }
+
     // MARK: A pasted command
 
     /// Fills in the choices from a pasted yt-dlp command: now if the link has been read,
     /// otherwise as soon as it is.
     func fill(from command: PastedCommand) {
+        // A newer command replaces one saved at the last launch.
+        restoredCommand = nil
         pastedCommand = command
         applyPastedCommand()
     }

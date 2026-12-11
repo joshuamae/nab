@@ -93,6 +93,14 @@ struct DownloadListTests {
         }
         items.append(SavedItem(id: UUID(), link: "https://example.com/list", choices: playlist, download: SavedDownload(state: .notStarted)))
         items.append(SavedItem(id: UUID(), link: "https://example.com/gone", readingError: Self.refused, download: SavedDownload(state: .notStarted)))
+        let command = SavedCommand(
+            origin: .configFileAndPasted,
+            settings: [SavedCommand.Setting(flag: "--extract-audio", spelling: "-x", value: nil), SavedCommand.Setting(flag: "--audio-format", spelling: "--audio-format", value: "mp3")],
+            leftOut: [SavedCommand.LeftOut(words: "--password ••••••", reason: SavedCommand.signInReason)],
+            notUnderstood: ["--made-up"],
+            stoppedAt: "| tee log"
+        )
+        items.append(SavedItem(id: UUID(), link: "https://example.com/pasted", pendingCommand: command, download: SavedDownload(state: .notStarted)))
         let list = SavedDownloadList(items: items, selectedItemID: items[2].id)
 
         let data = try DownloadListStore.encode(list)
@@ -237,7 +245,7 @@ struct DownloadListTests {
         ])
         try await store.save(list)
 
-        let loaded = await store.load()
+        let loaded = try #require(await store.load())
         #expect(loaded.items.map(\.download.files) == [[kept.path], []])
         // Downloaded, but the file is gone: still finished, with nothing to show in Finder.
         let item = MediaItemViewModel(restoring: loaded.items[1])
@@ -301,12 +309,95 @@ struct DownloadListTests {
         #expect(list.selectedItemID == good)
     }
 
+    @Test func aFileThatCannotBeOpenedIsNeverSavedOver() async throws {
+        try await store.save(SavedDownloadList(items: [
+            SavedItem(id: UUID(), link: "https://example.com/older", download: SavedDownload(state: .notStarted)),
+        ]))
+        let saved = try Data(contentsOf: store.file)
+        let path = store.file.path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path) }
+
+        #expect(await store.load() == nil)
+        let library = makeLibrary()
+        await library.restoreList()
+        #expect(!library.isKeepingList)
+        #expect(library.addFromUser("https://example.com/new"))
+        await library.saveList()
+        await library.saveBeforeQuitting().value
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
+        #expect(try Data(contentsOf: store.file) == saved)
+        #expect(!FileManager.default.fileExists(atPath: store.setAsideFile.path))
+    }
+
     @Test func noFileStartsAnEmptyList() async {
         #expect(await store.load() == SavedDownloadList())
         let library = makeLibrary()
         await library.restoreList()
         #expect(library.items.isEmpty)
         #expect(library.isKeepingList)
+    }
+
+    // MARK: Sign-ins and pasted commands
+
+    @Test func optionsThatCanHoldASignInAreNotKept() throws {
+        let advanced = AdvancedOptionsViewModel(groups: try Fixtures.realOptionGroups())
+        func set(_ flag: String, _ value: String) throws {
+            try #require(advanced.entries.first { $0.id == flag }).value = value
+        }
+        try set("--limit-rate", "2M")
+        try set("--username", "someone")
+        try set("--password", "hunter2")
+        try set("--add-headers", "Cookie: SID=abc")
+        try set("--extractor-args", "youtube:po_token=web+xyz")
+        try set("--proxy", "socks5://someone:secret@127.0.0.1:1080")
+
+        let saved = advanced.saved
+        #expect(Set(saved.map(\.flag)) == ["--limit-rate", "--username", "--proxy"])
+        #expect(saved.first { $0.flag == "--proxy" }?.value == "socks5://someone@127.0.0.1:1080")
+    }
+
+    @Test(arguments: [
+        ("socks5://someone:secret@127.0.0.1:1080", "socks5://someone@127.0.0.1:1080"),
+        ("http://someone:p@ss@proxy.example:8080/", "http://someone@proxy.example:8080/"),
+        ("someone:secret@proxy.example:8080", "someone@proxy.example:8080"),
+        ("http://someone@proxy.example:8080", "http://someone@proxy.example:8080"),
+        ("http://proxy.example:8080", "http://proxy.example:8080"),
+    ])
+    func aProxyLosesOnlyItsPassword(address: String, kept: String) {
+        #expect(YtDlpOption.withoutPassword(address) == kept)
+    }
+
+    @Test func aCommandWaitingForItsLinkIsKeptWithoutSignIns() async throws {
+        let groups = try Fixtures.realOptionGroups()
+        let first = makeLibrary()
+        first.optionBrowser.install(groups)
+        await first.restoreList()
+        // Nothing reads the link here, so the command is still waiting when Nab quits.
+        #expect(first.addFromUser("yt-dlp -x --audio-format mp3 --password hunter2 --add-headers 'Cookie: SID=abc' https://example.com/a"))
+        await first.saveBeforeQuitting().value
+
+        let file = try String(contentsOf: store.file, encoding: .utf8)
+        #expect(!file.contains("hunter2"))
+        #expect(!file.contains("SID=abc"))
+        let pending = try #require(savedFile()?.items.first?.pendingCommand)
+        #expect(pending.settings.map(\.flag) == ["--extract-audio", "--audio-format"])
+        #expect(pending.leftOut.map(\.words) == ["--password ••••••", "--add-headers ••••••"])
+
+        let next = makeLibrary()
+        await next.restoreList()
+        let item = try #require(next.items.first)
+        let report = try Fixtures.report()
+        // Read before the option list is ready: the command waits for it.
+        item.apply(report: report, catalog: FormatCatalog(report: report), optionGroups: nil)
+        #expect(item.format?.kind == .videoAndAudio)
+        #expect(item.saved.pendingCommand == pending)
+        item.installOptionGroups(groups)
+        #expect(item.format?.kind == .audioOnly)
+        #expect(item.format?.audioOutput == .mp3)
+        #expect(item.importReport?.leftOut.map(\.words) == ["--password ••••••", "--add-headers ••••••"])
+        #expect(item.saved.pendingCommand == nil)
     }
 
     // MARK: Saving
@@ -387,19 +478,29 @@ struct DownloadListTests {
 /// A restored link is read when it's opened, not at launch.
 @MainActor
 struct RestoredReadingTests {
-    @Test func readsOnlyTheOpenLinkAndPutsItsChoicesBack() async throws {
+    private struct Setup {
+        let sandbox: ToolSandbox
+        let log: URL
+        let library: LibraryViewModel
+    }
+
+    /// A started library with the list given, whose yt-dlp is a stand-in: it answers
+    /// --version and --help, reads every link as the fixture video and downloads nothing. It
+    /// logs each read ("read <link>") and download ("download <link>").
+    private func start(restoring list: SavedDownloadList) async throws -> Setup {
         let sandbox = try ToolSandbox()
-        let log = sandbox.root.appending(path: "reads.txt")
+        let log = sandbox.root.appending(path: "calls.txt")
         let reportFile = sandbox.root.appending(path: "report.json")
         try Data(Fixtures.videoReportJSON.utf8).write(to: reportFile)
         let help = try #require(Bundle(for: BundleMarker.self).url(forResource: "yt-dlp-help", withExtension: "txt"))
-        // Answers --version and --help, and logs each link it's asked to read.
         let script = """
         #!/bin/sh
+        for last; do :; done
         case "$*" in
           *--version*) echo '2026.10.26'; exit 0 ;;
           *--help*) cat '\(help.path)'; exit 0 ;;
-          *--dump-single-json*) for last; do :; done; echo "$last" >> '\(log.path)'; cat '\(reportFile.path)'; exit 0 ;;
+          *--dump-single-json*) echo "read $last" >> '\(log.path)'; cat '\(reportFile.path)'; exit 0 ;;
+          *--no-simulate*) echo "download $last" >> '\(log.path)'; exit 0 ;;
         esac
         exit 1
 
@@ -408,11 +509,29 @@ struct RestoredReadingTests {
         try script.write(to: sandbox.bundledYtDlp, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sandbox.bundledYtDlp.path)
 
+        let store = DownloadListStore(file: sandbox.root.appending(path: "Support/download-list.json"))
+        try await store.save(list)
+        let tools = ToolsViewModel(
+            locator: ToolLocator(locations: sandbox.locations, manifest: try ToolSandbox.manifest(ytDlp: "2026.10.26")),
+            fetcher: StubFetcher(),
+            defaults: MemorySettings()
+        )
+        tools.keepsYtDlpUpdated = false
+        let library = LibraryViewModel(toolbox: tools, settings: MemorySettings(), home: sandbox.root, environment: [:], listStore: store)
+        await library.start()
+        return Setup(sandbox: sandbox, log: log, library: library)
+    }
+
+    private func notStarted(_ id: UUID, _ name: String) -> SavedItem {
+        SavedItem(id: id, link: "https://example.com/\(name)", download: SavedDownload(state: .notStarted))
+    }
+
+    @Test func readsOnlyTheOpenLinkAndPutsItsChoicesBack() async throws {
         let opened = UUID(), other = UUID()
         let options = SavedOptionChoices(
             subtitleIDs: [], subtitleDelivery: .embed, convertSubtitlesToSRT: false, embedChapters: true,
             splitChapters: false, embedThumbnail: true, embedMetadata: true, sponsorBlock: .off,
-            liveFromStart: false, folder: sandbox.root.path, filenameStyle: .title, customTemplate: ""
+            liveFromStart: false, folder: "/Users/someone/Movies", filenameStyle: .title, customTemplate: ""
         )
         let choices = SavedChoices(
             video: SavedVideoChoices(
@@ -423,24 +542,15 @@ struct RestoredReadingTests {
             options: options,
             allOptions: [SavedOption(flag: "--limit-rate", value: "2M")]
         )
-        let store = DownloadListStore(file: sandbox.root.appending(path: "Support/download-list.json"))
-        try await store.save(SavedDownloadList(items: [
+        let setup = try await start(restoring: SavedDownloadList(items: [
             SavedItem(id: opened, link: "https://example.com/opened", title: "Sample Film", choices: choices, download: SavedDownload(state: .stopped)),
-            SavedItem(id: other, link: "https://example.com/other", download: SavedDownload(state: .notStarted)),
+            notStarted(other, "other"),
         ], selectedItemID: opened))
-
-        let tools = ToolsViewModel(
-            locator: ToolLocator(locations: sandbox.locations, manifest: try ToolSandbox.manifest(ytDlp: "2026.10.26")),
-            fetcher: StubFetcher(),
-            defaults: MemorySettings()
-        )
-        tools.keepsYtDlpUpdated = false
-        let library = LibraryViewModel(toolbox: tools, settings: MemorySettings(), home: sandbox.root, environment: [:], listStore: store)
-        await library.start()
+        let library = setup.library
 
         let item = try #require(library.items.first { $0.id == opened })
         try await waitUntil("the open link is read") { item.phase == .ready }
-        #expect(reads(log) == ["https://example.com/opened"])
+        #expect(calls(setup.log) == ["read https://example.com/opened"])
         #expect(library.items.first { $0.id == other }?.phase == .restored)
         #expect(item.format?.tier == QualityTier(height: 1080))
         #expect(item.format?.codec == .vp9)
@@ -452,10 +562,72 @@ struct RestoredReadingTests {
         library.selectedItemID = other
         let next = try #require(library.items.first { $0.id == other })
         try await waitUntil("the other link is read") { next.phase == .ready }
-        #expect(reads(log) == ["https://example.com/opened", "https://example.com/other"])
+        #expect(calls(setup.log) == ["read https://example.com/opened", "read https://example.com/other"])
     }
 
-    private func reads(_ log: URL) -> [String] {
+    @Test func readsOnlyTheLinkTheSelectionStopsAt() async throws {
+        let first = UUID(), passed = UUID(), last = UUID()
+        let setup = try await start(restoring: SavedDownloadList(
+            items: [notStarted(first, "first"), notStarted(passed, "passed"), notStarted(last, "last")],
+            selectedItemID: first
+        ))
+        let library = setup.library
+
+        // Down through the list, as with the arrow keys, and removing the last one passed.
+        library.selectedItemID = passed
+        library.remove(try #require(library.selectedItem))
+        #expect(library.selectedItemID == last)
+
+        let item = try #require(library.selectedItem)
+        try await waitUntil("the link the selection stopped at is read") { item.phase == .ready }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(calls(setup.log) == ["read https://example.com/last"])
+        #expect(library.items.first { $0.id == first }?.phase == .restored)
+    }
+
+    @Test func aFinishedDownloadIsShownWithoutReadingItsLink() async throws {
+        let done = UUID()
+        let setup = try await start(restoring: SavedDownloadList(items: [
+            SavedItem(id: done, link: "https://example.com/done", title: "Sample Film", download: SavedDownload(state: .finished)),
+        ], selectedItemID: done))
+        let library = setup.library
+        let item = try #require(library.selectedItem)
+
+        try await Task.sleep(for: library.openingReadDelay + .milliseconds(300))
+        #expect(item.phase == .restored)
+        #expect(calls(setup.log).isEmpty)
+
+        // Read Again brings back its choices, so it can be downloaded again.
+        library.readRestored(item)
+        try await waitUntil("the link is read") { item.phase == .ready }
+        #expect(item.download.state == .finished)
+        #expect(calls(setup.log) == ["read https://example.com/done"])
+    }
+
+    @Test func downloadAllReadsRestoredLinksThenDownloadsThem() async throws {
+        let first = UUID(), second = UUID(), done = UUID()
+        let setup = try await start(restoring: SavedDownloadList(items: [
+            notStarted(first, "first"),
+            notStarted(second, "second"),
+            SavedItem(id: done, link: "https://example.com/done", download: SavedDownload(state: .finished)),
+        ]))
+        let library = setup.library
+        #expect(library.downloadableItems.map(\.id) == [first, second])
+
+        library.downloadAll()
+        // Waiting while they're read, as they would be in the queue.
+        #expect(library.queuedDownloadCount == 2)
+        let items = library.items.filter { [first, second].contains($0.id) }
+        try await waitUntil("both are downloaded") { items.allSatisfy { $0.download.state == .finished } }
+        let log = calls(setup.log)
+        #expect(log.filter { $0.hasPrefix("read ") }.sorted() == ["read https://example.com/first", "read https://example.com/second"])
+        // The download goes to the page the report names, which is the fixture's for both.
+        #expect(log.filter { $0.hasPrefix("download ") }.count == 2)
+        #expect(library.items.first { $0.id == done }?.phase == .restored)
+        #expect(library.downloadableItems.isEmpty)
+    }
+
+    private func calls(_ log: URL) -> [String] {
         ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
     }
 

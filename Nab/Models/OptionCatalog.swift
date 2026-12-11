@@ -33,6 +33,32 @@ struct YtDlpOption: Identifiable, Hashable, Sendable {
         return metavar.contains("PASSWORD") || metavar == "TWOFACTOR"
     }
 
+    // MARK: Between launches
+
+    /// Whether Nab keeps the option in its list between launches. The list is a plain file,
+    /// so options that can hold a sign-in are left out: passwords, and headers or extractor
+    /// arguments, which can carry a cookie or a token.
+    var isKeptBetweenLaunches: Bool {
+        !isSecret && !Self.carriesSignIns.contains(id)
+    }
+
+    /// The value as Nab keeps it between launches: a proxy's address loses its password, so
+    /// a proxy that needs one asks again rather than being skipped.
+    func keptValue(_ value: String) -> String {
+        Self.proxies.contains(id) ? Self.withoutPassword(value) : value
+    }
+
+    static let carriesSignIns: Set<String> = ["--add-headers", "--extractor-args"]
+    static let proxies: Set<String> = ["--proxy", "--geo-verification-proxy"]
+
+    /// `scheme://user:password@host` (or without the scheme) as `scheme://user@host`.
+    static func withoutPassword(_ address: String) -> String {
+        let start = address.range(of: "://")?.upperBound ?? address.startIndex
+        guard let at = address[start...].lastIndex(of: "@"),
+              let colon = address[start..<at].firstIndex(of: ":") else { return address }
+        return String(address[..<colon] + address[at...])
+    }
+
     /// Lowercased text searched by the option browser, built once.
     let searchText: String
 

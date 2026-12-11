@@ -67,11 +67,11 @@ final class AdvancedOptionsViewModel {
 
     // MARK: Between launches
 
-    /// The options that are set, as Nab saves them between launches. Passwords are left out,
-    /// because the file is plain text.
+    /// The options that are set, as Nab saves them between launches. Options that can hold a
+    /// sign-in are left out, because the file is plain text (`YtDlpOption.isKeptBetweenLaunches`).
     var saved: [SavedOption] {
-        activeEntries.filter { !$0.option.isSecret }.map { entry in
-            SavedOption(flag: entry.option.id, value: entry.option.takesValue ? entry.value : nil)
+        activeEntries.filter(\.option.isKeptBetweenLaunches).map { entry in
+            SavedOption(flag: entry.option.id, value: entry.option.takesValue ? entry.option.keptValue(entry.value) : nil)
         }
     }
 

@@ -56,7 +56,9 @@ A few downloads run at once (three by default, in Settings ▸ General) and the 
 
 ### The list is still there next time
 
-Quitting keeps the list: each link, the choices made for it and what became of its download. Nothing starts by itself when Nab opens again. A link is read again when you open it, with its choices put back, and downloads that were running or waiting come back stopped, ready to try again. Passwords set in All Options aren't kept.
+Quitting keeps the list: each link, the choices made for it (or the command pasted for it) and what became of its download. Nothing starts by itself when Nab opens again. A link is read again when you open it, with its choices put back, and downloads that were running or waiting come back stopped, ready to try again. A finished download is shown as it was saved, without reading the link again. Download All reads the links that haven't been downloaded and downloads them, a few at a time.
+
+The list is a plain file, so anything in All Options that can hold a sign-in isn't kept: passwords, request headers and extractor arguments, and the password in a proxy's address.
 
 ## The tools it runs
 

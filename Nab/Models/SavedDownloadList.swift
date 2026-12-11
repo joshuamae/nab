@@ -38,6 +38,8 @@ struct SavedItem: Equatable, Sendable {
     var readingError: FriendlyError?
     /// `nil` when the link was never read, so nothing was chosen yet.
     var choices: SavedChoices?
+    /// A pasted command, or the config file's options, waiting for the link to be read.
+    var pendingCommand: SavedCommand?
     var download: SavedDownload
 }
 
@@ -48,7 +50,8 @@ struct SavedChoices: Codable, Equatable, Sendable {
     /// For a playlist.
     var playlist: SavedPlaylistChoices?
     var options: SavedOptionChoices
-    /// What was set in All Options, except passwords, which would otherwise sit in a plain file.
+    /// What was set in All Options, except what can hold a sign-in, which would otherwise sit
+    /// in a plain file (`YtDlpOption.isKeptBetweenLaunches`).
     var allOptions: [SavedOption]
 }
 
@@ -105,6 +108,34 @@ struct SavedOption: Codable, Equatable, Sendable {
     var value: String?
 }
 
+/// A command waiting for its link to be read: pasted, or the config file's options for a new
+/// link. Its options are matched to the option list again when the link is read. What can hold
+/// a sign-in is left out, and the note above the choices says so.
+struct SavedCommand: Codable, Equatable, Sendable {
+    enum Origin: String, Codable, Sendable {
+        case pasted, configFile, configFileAndPasted
+    }
+
+    struct Setting: Codable, Equatable, Sendable {
+        /// The long spelling, as `YtDlpOption.id`.
+        var flag: String
+        /// The option as written, such as `-f`.
+        var spelling: String
+        var value: String?
+    }
+
+    struct LeftOut: Codable, Equatable, Sendable {
+        var words: String
+        var reason: String
+    }
+
+    var origin: Origin
+    var settings: [Setting]
+    var leftOut: [LeftOut]
+    var notUnderstood: [String]
+    var stoppedAt: String?
+}
+
 /// What became of a download.
 struct SavedDownload: Codable, Equatable, Sendable {
     enum State: Codable, Equatable, Sendable {
@@ -139,7 +170,7 @@ extension SavedDownloadList: Codable {
 
 extension SavedItem: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, link, title, thumbnailURL, statusLine, readingError, choices, download
+        case id, link, title, thumbnailURL, statusLine, readingError, choices, pendingCommand, download
     }
 
     init(from decoder: any Decoder) throws {
@@ -152,7 +183,58 @@ extension SavedItem: Codable {
         readingError = try? container.decodeIfPresent(FriendlyError.self, forKey: .readingError)
         // Choices that can't be read are dropped; the link and its download are kept.
         choices = try? container.decodeIfPresent(SavedChoices.self, forKey: .choices)
+        pendingCommand = try? container.decodeIfPresent(SavedCommand.self, forKey: .pendingCommand)
         download = try container.decode(SavedDownload.self, forKey: .download)
+    }
+}
+
+extension SavedCommand {
+    /// What a sign-in left out of the saved command says in the note above the choices.
+    static let signInReason = "Not kept when Nab quit, since it can hold a sign-in. Set it again in All Options."
+
+    /// A command as Nab keeps it, without what can hold a sign-in.
+    init(keeping command: PastedCommand) {
+        origin = switch command.origin {
+        case .pasted: .pasted
+        case .configFile: .configFile
+        case .configFileAndPasted: .configFileAndPasted
+        }
+        var settings: [Setting] = []
+        var leftOut = command.leftOut.map { LeftOut(words: $0.words, reason: $0.reason) }
+        for setting in command.settings {
+            if setting.option.isKeptBetweenLaunches {
+                settings.append(Setting(flag: setting.option.id, spelling: setting.spelling, value: setting.value.map(setting.option.keptValue)))
+            } else {
+                leftOut.append(LeftOut(words: "\(setting.spelling) ••••••", reason: Self.signInReason))
+            }
+        }
+        self.settings = settings
+        self.leftOut = leftOut
+        notUnderstood = command.notUnderstood
+        stoppedAt = command.stoppedAt
+    }
+
+    /// The command read against the options this yt-dlp has. An option it no longer has is
+    /// listed as not understood.
+    func command(options: [YtDlpOption]) -> PastedCommand {
+        let optionsByID = Dictionary(options.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var command = PastedCommand()
+        command.origin = switch origin {
+        case .pasted: .pasted
+        case .configFile: .configFile
+        case .configFileAndPasted: .configFileAndPasted
+        }
+        command.leftOut = leftOut.map { PastedCommand.LeftOut(words: $0.words, reason: $0.reason) }
+        command.notUnderstood = notUnderstood
+        command.stoppedAt = stoppedAt
+        for setting in settings {
+            if let option = optionsByID[setting.flag] {
+                command.settings.append(PastedCommand.Setting(option: option, spelling: setting.spelling, value: setting.value))
+            } else {
+                command.notUnderstood.append(([setting.spelling] + [setting.value].compactMap { $0 }).joined(separator: " "))
+            }
+        }
+        return command
     }
 }
 

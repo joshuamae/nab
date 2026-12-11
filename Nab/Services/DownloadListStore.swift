@@ -6,7 +6,8 @@ import os
 ///
 /// Reading and writing happen off the main actor. A file Nab can't read (damaged, or written
 /// by a newer Nab in a layout this one doesn't know) is set aside as
-/// `download-list.unreadable.json`, so the list starts empty without losing it.
+/// `download-list.unreadable.json`, so the list starts empty without losing it. A file that
+/// can't be opened at all, or set aside, is left where it is and never saved over.
 struct DownloadListStore: Sendable {
     let file: URL
 
@@ -24,23 +25,30 @@ struct DownloadListStore: Sendable {
     private static let log = Logger(subsystem: "com.joshuamae.nab", category: "DownloadList")
 
     /// The saved list, without the files that are no longer there. Empty when nothing was
-    /// saved yet or the file couldn't be read.
+    /// saved yet, or when the file couldn't be read and was set aside. `nil` when the file is
+    /// there but couldn't be opened or set aside: it may still hold the list, so it must not be
+    /// saved over.
     @concurrent
-    func load() async -> SavedDownloadList {
+    func load() async -> SavedDownloadList? {
         let data: Data
         do {
             data = try Data(contentsOf: file)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return SavedDownloadList()
         } catch {
-            Self.log.error("The download list couldn't be opened: \(error.localizedDescription, privacy: .public)")
-            return SavedDownloadList()
+            Self.log.error("The download list couldn't be opened, so it won't be saved over: \(error.localizedDescription, privacy: .public)")
+            return nil
         }
         do {
             return try Self.decode(data).keepingFiles { FileManager.default.fileExists(atPath: $0) }
         } catch {
+            do {
+                try setAside()
+            } catch let setAsideError {
+                Self.log.error("The download list couldn't be read or set aside, so it won't be saved over: \(String(describing: error), privacy: .public); \(setAsideError.localizedDescription, privacy: .public)")
+                return nil
+            }
             Self.log.error("The download list couldn't be read, so it was set aside: \(String(describing: error), privacy: .public)")
-            setAside()
             return SavedDownloadList()
         }
     }
@@ -63,9 +71,9 @@ struct DownloadListStore: Sendable {
         }
     }
 
-    private func setAside() {
+    private func setAside() throws {
         try? FileManager.default.removeItem(at: setAsideFile)
-        try? FileManager.default.moveItem(at: file, to: setAsideFile)
+        try FileManager.default.moveItem(at: file, to: setAsideFile)
     }
 
     // MARK: The file's layout

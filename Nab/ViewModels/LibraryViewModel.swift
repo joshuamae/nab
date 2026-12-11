@@ -55,6 +55,10 @@ final class LibraryViewModel {
     @ObservationIgnored private var hasUnsavedChanges = false
     @ObservationIgnored private var savingTask: Task<Void, Never>?
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    /// How long a link put back from the last launch stays open before it's read, so moving
+    /// through the list reads only the link it stops at.
+    @ObservationIgnored var openingReadDelay: Duration = .milliseconds(400)
+    @ObservationIgnored private var openingRead: Task<Void, Never>?
 
     /// `home` and `environment` are where to look for yt-dlp's config file; tests pass a
     /// temporary folder. `listStore` is where the list is kept between launches.
@@ -156,7 +160,10 @@ final class LibraryViewModel {
     func restoreList() async {
         guard let listStore, !hasRestoreStarted else { return }
         hasRestoreStarted = true
-        restore(await listStore.load())
+        // A file that's there but couldn't be opened may still hold the list, so nothing is
+        // saved over it this time; the next launch tries again.
+        guard let list = await listStore.load() else { return }
+        restore(list)
         isKeepingList = true
         _ = observedList()
     }
@@ -232,9 +239,32 @@ final class LibraryViewModel {
         savingTask = nil
     }
 
-    /// Reads a link put back from the last launch once it's opened and yt-dlp is ready.
+    /// Reads a link put back from the last launch once it has stayed open for a moment and
+    /// yt-dlp is ready. Moving on before then reads nothing, so going through the list, or
+    /// removing items one after another, doesn't start a read for every link passed over. A
+    /// finished download isn't read: its saved file is shown instead, with Read Again.
     private func readIfRestored(_ item: MediaItemViewModel?) {
-        guard let item, item.phase == .restored, toolbox.hasLoaded, client != nil else { return }
+        openingRead?.cancel()
+        openingRead = nil
+        guard let item, needsOpeningRead(item) else { return }
+        let delay = openingReadDelay
+        openingRead = Task { [weak self, weak item] in
+            try? await Task.sleep(for: delay)
+            guard let self, let item, !Task.isCancelled,
+                  self.selectedItemID == item.id, self.needsOpeningRead(item) else { return }
+            self.openingRead = nil
+            self.readRestored(item)
+        }
+    }
+
+    private func needsOpeningRead(_ item: MediaItemViewModel) -> Bool {
+        item.phase == .restored && item.download.state != .finished && toolbox.hasLoaded && client != nil
+    }
+
+    /// Reads a link put back from the last launch now, with its saved choices put back once
+    /// it's read.
+    func readRestored(_ item: MediaItemViewModel) {
+        guard item.phase == .restored else { return }
         item.markAsReading()
         analyze(item)
     }
@@ -354,6 +384,10 @@ final class LibraryViewModel {
             guard let self, let item else { return }
             self.downloadAlerts.downloadEnded(item, state: state, in: self)
             self.startQueuedDownloads()
+        }
+        item.onReadEnded = { [weak self, weak item] in
+            guard let self, let item else { return }
+            self.readEnded(item)
         }
         return item
     }
@@ -503,12 +537,15 @@ final class LibraryViewModel {
         item.cancelEverything()
         queue.removeAll { $0 == item.id }
         itemsUsingNabsYtDlp.remove(item.id)
+        let wasReadingToDownload = readingToDownload.remove(item.id) != nil
         if pendingRemoval?.id == item.id { pendingRemoval = nil }
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
         items.remove(at: index)
         if selectedItemID == item.id {
             selectedItemID = items.indices.contains(index) ? items[index].id : items.last?.id
         }
+        // Its place in the queue is free.
+        if wasReadingToDownload { startQueuedDownloads() }
     }
 
     /// A downloading item the person asked to remove, waiting for them to confirm.
@@ -546,10 +583,15 @@ final class LibraryViewModel {
     /// How many downloads run at once (Settings ▸ General). The rest wait their turn.
     var downloadLimit: Int { Preferences.downloadLimit(in: settings) }
 
-    /// Starts a download, or queues it when as many are running as the limit allows.
+    /// Restored links Download All is reading before it downloads them. Each one takes a
+    /// place in the queue while it's read.
+    private var readingToDownload: Set<MediaItemViewModel.ID> = []
+
+    /// Starts a download, or queues it when as many are running as the limit allows. A link
+    /// put back from the last launch is read first, with its saved choices.
     func startDownload(_ item: MediaItemViewModel) {
-        guard item.canDownload, !item.download.isActive, client(for: item) != nil else { return }
-        if runningDownloadCount < downloadLimit {
+        guard item.canDownload || item.phase == .restored, !item.download.isActive, client(for: item) != nil else { return }
+        if runningDownloadCount + readingToDownload.count < downloadLimit {
             launch(item)
         } else {
             item.download.enqueue()
@@ -567,11 +609,14 @@ final class LibraryViewModel {
     func stopDownload(_ item: MediaItemViewModel) {
         queue.removeAll { $0 == item.id }
         item.download.cancel()
+        // A link read before its download gives up its place; the read itself finishes.
+        if readingToDownload.remove(item.id) != nil { startQueuedDownloads() }
     }
 
-    /// Items Download All would start: read, never downloaded, and with something chosen.
+    /// Items Download All would start: never downloaded, and either read with something
+    /// chosen or put back from the last launch and not read yet (they're read first).
     var downloadableItems: [MediaItemViewModel] {
-        items.filter { $0.download.state == .idle && $0.canDownload }
+        items.filter { $0.download.state == .idle && ($0.canDownload || $0.phase == .restored) }
     }
 
     /// Downloads every item that hasn't been downloaded yet, top of the list first.
@@ -583,6 +628,7 @@ final class LibraryViewModel {
     func stopAll() {
         let waiting = items.filter(\.download.isQueued)
         queue = []
+        readingToDownload = []
         for item in waiting { item.download.cancel() }
         for item in items where item.download.isRunning { item.download.cancel() }
     }
@@ -591,7 +637,7 @@ final class LibraryViewModel {
     /// ends and when the limit changes.
     func startQueuedDownloads() {
         queue.removeAll { id in items.first { $0.id == id }?.download.isQueued != true }
-        while runningDownloadCount < downloadLimit, !queue.isEmpty {
+        while runningDownloadCount + readingToDownload.count < downloadLimit, !queue.isEmpty {
             let id = queue.removeFirst()
             guard let item = items.first(where: { $0.id == id }) else { continue }
             launch(item)
@@ -611,6 +657,14 @@ final class LibraryViewModel {
     private func launch(_ item: MediaItemViewModel) {
         queue.removeAll { $0 == item.id }
         guard let client = client(for: item) else { return }
+        // Not read since the last launch: read it first, keeping its place. It shows as waiting
+        // until `readEnded` starts it.
+        if item.phase == .restored || (item.phase == .analyzing && item.isAwaitingFirstRead) {
+            if !item.download.isQueued { item.download.enqueue() }
+            readingToDownload.insert(item.id)
+            readRestored(item)
+            return
+        }
         item.startDownload(with: client)
         if item.download.isRunning {
             downloadAlerts.downloadStarted(in: self)
@@ -618,6 +672,17 @@ final class LibraryViewModel {
             // The choices no longer make a command (the link is being read again, say).
             item.download.cancel()
         }
+    }
+
+    /// Starts the download of a link Download All read first. One that couldn't be read
+    /// stays as its failure says, and its place goes to the next waiting download.
+    private func readEnded(_ item: MediaItemViewModel) {
+        guard readingToDownload.remove(item.id) != nil else { return }
+        if item.download.isQueued {
+            item.download.cancel()
+            if item.canDownload { launch(item) }
+        }
+        startQueuedDownloads()
     }
 }
 

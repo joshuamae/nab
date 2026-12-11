@@ -203,6 +203,37 @@ struct MissingRuntimeSection: View {
     }
 }
 
+/// A download that finished before Nab last quit. The link isn't read again just to show it,
+/// so a video taken down since doesn't hide the file; Read Again brings back its choices.
+struct SavedDownloadView: View {
+    @Environment(LibraryViewModel.self) private var library
+    let item: MediaItemViewModel
+
+    var body: some View {
+        let download = item.download
+        ContentUnavailableView {
+            Label(item.title, systemImage: "checkmark.circle")
+        } description: {
+            if download.files.isEmpty {
+                Text("Downloaded before Nab last quit. The file is no longer where it was saved.")
+            } else {
+                Text("Downloaded before Nab last quit: \(download.detail)")
+            }
+        } actions: {
+            HStack {
+                Button("Show in Finder") { download.revealInFinder() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(download.files.isEmpty)
+                Button("Read Again") { library.readRestored(item) }
+                    .help("Reads the link again with the choices it had, so you can download it again.")
+                Button("Remove") { library.requestRemove(item) }
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 /// Shown when reading the link failed, in plain language, with a way forward.
 struct FailureView: View {
     @Environment(LibraryViewModel.self) private var library
