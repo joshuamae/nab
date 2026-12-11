@@ -1,7 +1,8 @@
 import AppKit
 import UserNotifications
 
-/// Keeps downloads safe at quit and brings their notifications back to the right item.
+/// Keeps downloads and the list safe at quit and brings their notifications back to the right
+/// item.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     weak var library: LibraryViewModel?
@@ -17,8 +18,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if terminationTask != nil { return .terminateLater }
         let running = library.runningDownloadCount
         let waiting = library.queuedDownloadCount
-        guard running + waiting > 0 else { return .terminateNow }
+        if running + waiting > 0 {
+            guard confirmQuitting(running: running, waiting: waiting) else { return .terminateCancel }
+        }
 
+        // Saved before the downloads stop, so those that were running or waiting come back
+        // stopped next time.
+        let saving = library.saveBeforeQuitting()
+        let downloads = library.items.map(\.download).filter { $0.isRunning }
+        library.stopAll()
+
+        // SIGINT and the process's exit handler need the run loop to keep moving.
+        terminationTask = Task { [weak self] in
+            let deadline = ContinuousClock.now + .seconds(2)
+            while downloads.contains(where: { $0.isRunning }), ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            await saving.value
+            self?.terminationTask = nil
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    /// Asks before stopping downloads to quit.
+    private func confirmQuitting(running: Int, waiting: Int) -> Bool {
         let alert = NSAlert()
         let waitingNote = waiting == 1 ? "1 download waiting to start won't start." : "\(waiting) downloads waiting to start won't start."
         if running > 0 {
@@ -31,21 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-
-        let downloads = library.items.map(\.download).filter { $0.isRunning }
-        library.stopAll()
-
-        // SIGINT and the process's exit handler need the run loop to keep moving.
-        terminationTask = Task { [weak self] in
-            let deadline = ContinuousClock.now + .seconds(2)
-            while downloads.contains(where: { $0.isRunning }), ContinuousClock.now < deadline {
-                try? await Task.sleep(for: .milliseconds(50))
-            }
-            self?.terminationTask = nil
-            NSApp.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     nonisolated func userNotificationCenter(

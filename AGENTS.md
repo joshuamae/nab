@@ -98,8 +98,8 @@ scripts/collect-reports.sh yt-dlp-help
   - `SPARKLE_FEED_URL` and `SPARKLE_PUBLIC_ED_KEY` are empty build settings; the release workflow fills them in, so only release builds check for app updates.
 - `Nab/` – the app, in MVVM layers:
   - `App/` – the app entry point, its single main window, the menu commands and the Sparkle updater (`AppUpdater`)
-  - `Models/` – plain value types: the decoded yt-dlp report, the format catalog, codecs and containers, the command builder, the `--help` parser, the pasted-command reader (`PastedCommand`), progress events and plain-language errors
-  - `Services/` – running yt-dlp (`ChildProcess`, `YtDlpClient`), finding the tools (`ToolLocator`, `DownloadedToolStore`) and downloading them (`ToolDownloads`: `ToolInstaller`, `YtDlpReleases`, `Homebrew`)
+  - `Models/` – plain value types: the decoded yt-dlp report, the format catalog, codecs and containers, the command builder, the `--help` parser, the pasted-command reader (`PastedCommand`), progress events, plain-language errors and the saved download list (`SavedDownloadList`, versioned)
+  - `Services/` – running yt-dlp (`ChildProcess`, `YtDlpClient`), finding the tools (`ToolLocator`, `DownloadedToolStore`), downloading them (`ToolDownloads`: `ToolInstaller`, `YtDlpReleases`, `Homebrew`) and keeping the download list between launches (`DownloadListStore`: `~/Library/Application Support/Nab/download-list.json`)
   - `ViewModels/` – `@MainActor @Observable` classes; each choice is its own property and derived values are cached, never computed in a view's `body`
   - `Views/` – SwiftUI views grouped by area: `Sidebar/`, `Detail/`, `Inspector/` (All Options), `Settings/` and shared `Components/`
   - `Resources/BundledTools.json` – the pinned yt-dlp and Deno downloads (version, URL, SHA-256), read by the scripts and the app
@@ -119,6 +119,7 @@ scripts/collect-reports.sh yt-dlp-help
 - Queue tests (`DownloadQueueTests.swift`) use a stand-in yt-dlp that runs until the test creates its release file, so each test decides when each download ends.
 - Tool tests (`ToolTests.swift`) build a fake Mac in a temporary folder (`ToolSandbox`: the app's tools, the download folder, a Homebrew `Cellar`) and stand in for the network with `StubFetcher`.
 - Tests that need saved settings pass `MemorySettings`. A `UserDefaults` suite leaves a file in `~/Library/Preferences` after every run, even after its domain is removed.
+- Tests of the saved download list (`DownloadListTests.swift`) give `LibraryViewModel` a `DownloadListStore` in a temporary folder. The app keeps no list while it hosts the tests.
 - The tests run inside the app, which skips its own startup (tool downloads, update checks) while it hosts them (`AppEnvironment.isRunningTests`).
 - Pass an explicit `PlaybackSupport` when a result depends on what the Mac can play. AV1 decoding differs between Macs, so `.current` would make a test pass on one Mac and fail on another.
 - Never delete or weaken a failing test to make a run pass. Report the failure.

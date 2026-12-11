@@ -119,6 +119,12 @@ final class DownloadViewModel {
     func finish(_ state: State) {
         let wasRunning = isRunning
         task = nil
+        show(state)
+        if wasRunning { onFinish?(state) }
+    }
+
+    /// Sets the state and the lines that describe it.
+    private func show(_ state: State) {
         self.state = state
         switch state {
         case .finished:
@@ -131,10 +137,48 @@ final class DownloadViewModel {
         case .failed(let error):
             stage = error.title
             detail = error.suggestion ?? error.message
-        case .idle, .queued, .running:
+        case .idle:
+            fraction = nil
+            stage = ""
+            detail = ""
+        case .queued, .running:
             break
         }
-        if wasRunning { onFinish?(state) }
+    }
+
+    // MARK: Between launches
+
+    /// The download as Nab saves it between launches.
+    var saved: SavedDownload {
+        let state: SavedDownload.State = switch self.state {
+        case .idle: .notStarted
+        case .queued: .waiting
+        case .running: .downloading
+        case .finished: .finished
+        case .failed(let error): .failed(error: error)
+        case .cancelled: .stopped
+        }
+        return SavedDownload(state: state, files: files.map(\.path))
+    }
+
+    /// Puts back a download saved at the last launch. Nothing starts by itself: one that was
+    /// running or waiting when Nab quit comes back stopped.
+    func restore(_ saved: SavedDownload) {
+        guard !isActive else { return }
+        files = saved.files.map { URL(filePath: $0) }
+        switch saved.state {
+        case .notStarted:
+            show(.idle)
+        case .waiting:
+            show(.cancelled)
+            detail = "It was waiting to start when Nab quit."
+        case .downloading, .stopped:
+            show(.cancelled)
+        case .finished:
+            show(.finished)
+        case .failed(let error):
+            show(.failed(error))
+        }
     }
 
     func apply(_ event: DownloadEvent) {

@@ -64,6 +64,28 @@ final class AdvancedOptionsViewModel {
     func resetAll() {
         for entry in entries where entry.isActive { entry.reset() }
     }
+
+    // MARK: Between launches
+
+    /// The options that are set, as Nab saves them between launches. Passwords are left out,
+    /// because the file is plain text.
+    var saved: [SavedOption] {
+        activeEntries.filter { !$0.option.isSecret }.map { entry in
+            SavedOption(flag: entry.option.id, value: entry.option.takesValue ? entry.value : nil)
+        }
+    }
+
+    /// Sets the options saved at the last launch. One this yt-dlp no longer has is left out.
+    func restore(_ saved: [SavedOption]) {
+        for option in saved {
+            guard let entry = entriesByID[option.flag] else { continue }
+            if entry.option.takesValue {
+                entry.value = option.value ?? ""
+            } else {
+                entry.isOn = true
+            }
+        }
+    }
 }
 
 /// Searching and browsing the option list. Shared by the window, since the search applies to

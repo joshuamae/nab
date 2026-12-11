@@ -82,6 +82,33 @@ final class PlaylistChoicesViewModel {
         return fields.isEmpty ? nil : fields.joined(separator: ",")
     }
 
+    // MARK: Between launches
+
+    /// The choices as Nab saves them between launches.
+    var saved: SavedPlaylistChoices {
+        SavedPlaylistChoices(
+            selectedIDs: allSelected ? nil : entries.map(\.id).filter(selectedIDs.contains),
+            kind: kind,
+            maxHeight: maxHeight,
+            container: container,
+            audioOutput: audioOutput
+        )
+    }
+
+    /// Puts back choices saved at the last launch. Entries no longer in the playlist are
+    /// left out; when every entry was included, entries added since are included too.
+    func restore(_ saved: SavedPlaylistChoices) {
+        if let ids = saved.selectedIDs {
+            selectedIDs = Set(ids).intersection(entries.map(\.id))
+        } else {
+            selectAll()
+        }
+        kind = saved.kind
+        maxHeight = saved.maxHeight
+        container = saved.container
+        audioOutput = saved.audioOutput
+    }
+
     var summary: String {
         let videos = count(selectedIDs.count)
         switch kind {

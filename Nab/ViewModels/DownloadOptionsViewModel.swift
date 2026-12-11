@@ -113,6 +113,44 @@ final class DownloadOptionsViewModel {
         )
     }
 
+    // MARK: Between launches
+
+    /// The choices as Nab saves them between launches.
+    var saved: SavedOptionChoices {
+        SavedOptionChoices(
+            subtitleIDs: selectedSubtitles.map(\.id),
+            subtitleDelivery: subtitleDelivery,
+            convertSubtitlesToSRT: convertSubtitlesToSRT,
+            embedChapters: embedChapters,
+            splitChapters: splitChapters,
+            embedThumbnail: embedThumbnail,
+            embedMetadata: embedMetadata,
+            sponsorBlock: sponsorBlock,
+            liveFromStart: liveFromStart,
+            folder: folder.path,
+            filenameStyle: filenameStyle,
+            customTemplate: customTemplate
+        )
+    }
+
+    /// Puts back choices saved at the last launch. Subtitles the video no longer offers are
+    /// left out.
+    func restore(_ saved: SavedOptionChoices) {
+        let offered = Set((manualSubtitles + automaticSubtitles).map(\.id))
+        selectedSubtitleIDs = Set(saved.subtitleIDs).intersection(offered)
+        subtitleDelivery = saved.subtitleDelivery
+        convertSubtitlesToSRT = saved.convertSubtitlesToSRT
+        embedChapters = saved.embedChapters
+        splitChapters = saved.splitChapters
+        embedThumbnail = saved.embedThumbnail
+        embedMetadata = saved.embedMetadata
+        sponsorBlock = saved.sponsorBlock
+        liveFromStart = saved.liveFromStart
+        folder = URL(filePath: saved.folder, directoryHint: .isDirectory)
+        filenameStyle = saved.filenameStyle
+        customTemplate = saved.customTemplate
+    }
+
     /// The `-o` template. A custom template is used as written; an empty one falls back to the
     /// title, since yt-dlp can't name a file from nothing.
     func outputTemplate(isPlaylist: Bool) -> String {

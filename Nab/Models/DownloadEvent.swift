@@ -81,9 +81,9 @@ struct YtDlpFailure: Error, Sendable {
 
 /// An error explained in plain language, with a suggested fix and yt-dlp's own words for
 /// anyone who wants them.
-struct FriendlyError: Equatable, Sendable {
+struct FriendlyError: Equatable, Sendable, Codable {
     /// What fixes the error, so the failure view can offer it as a button.
-    enum Fix: Equatable, Sendable {
+    enum Fix: Equatable, Sendable, Codable {
         /// A newer yt-dlp.
         case updateYtDlp
         /// Downloading Deno: YouTube was read without the JavaScript runtime it needs.

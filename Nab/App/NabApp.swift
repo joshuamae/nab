@@ -3,7 +3,8 @@ import SwiftUI
 @main
 struct NabApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var library = LibraryViewModel()
+    /// Hosting the tests, the app keeps no list, so a test run never touches the person's.
+    @State private var library = LibraryViewModel(listStore: AppEnvironment.isRunningTests ? nil : .standard)
     @State private var updater = AppUpdater()
 
     var body: some Scene {

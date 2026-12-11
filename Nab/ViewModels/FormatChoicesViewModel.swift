@@ -135,6 +135,40 @@ final class FormatChoicesViewModel {
         return streams
     }
 
+    // MARK: Between launches
+
+    /// The choices as Nab saves them between launches.
+    var saved: SavedVideoChoices {
+        SavedVideoChoices(
+            kind: kind,
+            quality: tier?.height,
+            highFrameRate: highFrameRate,
+            range: range,
+            codec: codec,
+            audioLanguage: audioLanguage,
+            audioOptionID: audioOptionID,
+            container: container,
+            audioOutput: audioOutput
+        )
+    }
+
+    /// Puts back choices saved at the last launch, all at once, then narrows them to what the
+    /// video offers now, as after any change. A choice that's gone falls back as it would then.
+    func restore(_ saved: SavedVideoChoices) {
+        isReconciling = true
+        if availableKinds.contains(saved.kind) { kind = saved.kind }
+        tier = saved.quality.map(QualityTier.init(height:))
+        highFrameRate = saved.highFrameRate
+        range = saved.range
+        codec = saved.codec
+        audioLanguage = saved.audioLanguage
+        audioOptionID = saved.audioOptionID
+        container = saved.container
+        audioOutput = saved.audioOutput
+        isReconciling = false
+        reconcile()
+    }
+
     // MARK: Reconciliation
 
     private func reconcile() {

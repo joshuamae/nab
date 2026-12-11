@@ -42,6 +42,10 @@ Paste a whole `yt-dlp` command where a link goes, and the app reads the link and
 
 A few downloads run at once (three by default, in Settings ▸ General) and the rest wait in order. Download All starts everything in the list that hasn't been downloaded, and the sidebar shows how far the whole queue has got.
 
+### The list is still there next time
+
+Quitting keeps the list: each link, the choices made for it and what became of its download. Nothing starts by itself when Nab opens again. A link is read again when you open it, with its choices put back, and downloads that were running or waiting come back stopped, ready to try again. Passwords set in All Options aren't kept.
+
 ## The tools it runs
 
 Nab works the same for people who have never opened Terminal and for people who manage their own tools.

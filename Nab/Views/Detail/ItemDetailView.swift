@@ -6,7 +6,8 @@ struct ItemDetailView: View {
 
     var body: some View {
         switch item.phase {
-        case .analyzing:
+        // A link put back from the last launch is read as soon as it's opened.
+        case .restored, .analyzing:
             AnalyzingView(item: item)
         case .failed(let error):
             FailureView(item: item, error: error)

@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The downloads added this session, newest first.
+/// The downloads added, newest first, including those kept from earlier launches.
 struct SidebarView: View {
     @Environment(LibraryViewModel.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -189,6 +189,8 @@ private struct ItemStatusView: View {
                     Text("Stopped")
                 case .idle:
                     switch item.phase {
+                    case .restored:
+                        Text(item.statusLine)
                     case .analyzing:
                         HStack(spacing: 4) {
                             ProgressView().controlSize(.mini)

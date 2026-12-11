@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// The window's model: the links added this session, which one is selected, and the shared
-/// pieces (the tools and the option list).
+/// The window's model: the links added, which one is selected, and the shared pieces (the
+/// tools and the option list). The list is kept between launches (`DownloadListStore`).
 @MainActor
 @Observable
 final class LibraryViewModel {
@@ -13,7 +13,11 @@ final class LibraryViewModel {
     }
 
     private(set) var items: [MediaItemViewModel] = []
-    var selectedItemID: MediaItemViewModel.ID?
+    var selectedItemID: MediaItemViewModel.ID? {
+        didSet {
+            if selectedItemID != oldValue { readIfRestored(selectedItem) }
+        }
+    }
     var linkText = ""
     var isInspectorPresented = false
     /// Incremented to ask the link field to take focus (File ▸ New Download).
@@ -40,18 +44,32 @@ final class LibraryViewModel {
     @ObservationIgnored private let home: URL
     @ObservationIgnored private let environment: [String: String]
 
+    /// Where the list is kept between launches; `nil` keeps it in memory only.
+    @ObservationIgnored private let listStore: DownloadListStore?
+    /// How long after a change the list is saved, so a burst of changes is written once.
+    @ObservationIgnored var saveDelay: Duration = .seconds(1)
+    /// Set once the saved list has been read back. Nothing is saved before then, so an early
+    /// save can't replace the list saved at the last launch.
+    @ObservationIgnored private(set) var isKeepingList = false
+    @ObservationIgnored private var hasRestoreStarted = false
+    @ObservationIgnored private var hasUnsavedChanges = false
+    @ObservationIgnored private var savingTask: Task<Void, Never>?
+    @ObservationIgnored private var lastWrite: Task<Void, Never>?
+
     /// `home` and `environment` are where to look for yt-dlp's config file; tests pass a
-    /// temporary folder.
+    /// temporary folder. `listStore` is where the list is kept between launches.
     init(
         toolbox: ToolsViewModel = ToolsViewModel(),
         settings: SettingsStore = UserDefaults.standard,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        listStore: DownloadListStore? = nil
     ) {
         self.toolbox = toolbox
         self.settings = settings
         self.home = home
         self.environment = environment
+        self.listStore = listStore
         usesConfigFile = settings.object(forKey: Self.usesConfigFileKey) as? Bool ?? false
     }
 
@@ -93,6 +111,7 @@ final class LibraryViewModel {
 
     func start() async {
         guard !toolbox.hasLoaded else { return }
+        await restoreList()
         toolbox.onChange = { [weak self] ytDlpChanged in
             guard let self, ytDlpChanged else { return }
             Task { await self.loadOptionGroups() }
@@ -116,6 +135,104 @@ final class LibraryViewModel {
         } catch {
             optionBrowser.fail(error.localizedDescription)
         }
+        // yt-dlp is ready now, so the link that's open can be read.
+        readIfRestored(selectedItem)
+    }
+
+    // MARK: Keeping the list between launches
+
+    /// The list as Nab saves it.
+    var savedList: SavedDownloadList {
+        SavedDownloadList(items: items.map(\.saved), selectedItemID: selectedItemID)
+    }
+
+    /// Puts back the list saved at the last launch, below any link added since, then saves
+    /// every change. Nothing is read or downloaded: a link is read again when it's opened, and
+    /// downloads that were running or waiting come back stopped.
+    func restoreList() async {
+        guard let listStore, !hasRestoreStarted else { return }
+        hasRestoreStarted = true
+        restore(await listStore.load())
+        isKeepingList = true
+        _ = observedList()
+    }
+
+    private func restore(_ list: SavedDownloadList) {
+        var ids = Set(items.map(\.id))
+        var links = Set(items.map(\.url))
+        for saved in list.items where !ids.contains(saved.id) && !links.contains(saved.link) {
+            ids.insert(saved.id)
+            links.insert(saved.link)
+            items.append(makeItem(MediaItemViewModel(restoring: saved)))
+        }
+        if selectedItemID == nil, let id = list.selectedItemID, ids.contains(id) {
+            selectedItemID = id
+        }
+    }
+
+    /// Writes the list now, without waiting for the delay after a change.
+    func saveList() async {
+        guard isKeepingList else { return }
+        hasUnsavedChanges = false
+        await write(observedList())?.value
+    }
+
+    /// Saves the list as it is now and stops saving changes, for quitting. Called before the
+    /// downloads are stopped, so those that were running or waiting are saved that way and
+    /// come back stopped. The list is taken at once; the task finishes when it's written.
+    func saveBeforeQuitting() -> Task<Void, Never> {
+        guard isKeepingList else { return Task {} }
+        isKeepingList = false
+        savingTask?.cancel()
+        savingTask = nil
+        return write(savedList) ?? Task {}
+    }
+
+    /// Writes a list once the write before it has finished, so an older list never lands last.
+    private func write(_ list: SavedDownloadList) -> Task<Void, Never>? {
+        guard let listStore else { return nil }
+        let previous = lastWrite
+        let task = Task {
+            await previous?.value
+            await listStore.saveLoggingFailure(list)
+        }
+        lastWrite = task
+        return task
+    }
+
+    /// The list as it is now, watched so that the next change to anything in it is saved.
+    /// Progress isn't part of the list, so a running download doesn't cause saves.
+    private func observedList() -> SavedDownloadList {
+        withObservationTracking {
+            savedList
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.listDidChange() }
+        }
+    }
+
+    private func listDidChange() {
+        hasUnsavedChanges = true
+        guard isKeepingList, savingTask == nil else { return }
+        savingTask = Task { [weak self] in
+            await self?.saveChanges()
+        }
+    }
+
+    /// Saves a moment after a change, then again if more changed while it was writing.
+    private func saveChanges() async {
+        while hasUnsavedChanges, isKeepingList, !Task.isCancelled {
+            try? await Task.sleep(for: saveDelay)
+            guard isKeepingList, !Task.isCancelled else { break }
+            await saveList()
+        }
+        savingTask = nil
+    }
+
+    /// Reads a link put back from the last launch once it's opened and yt-dlp is ready.
+    private func readIfRestored(_ item: MediaItemViewModel?) {
+        guard let item, item.phase == .restored, toolbox.hasLoaded, client != nil else { return }
+        item.markAsReading()
+        analyze(item)
     }
 
     // MARK: Links
@@ -219,16 +336,21 @@ final class LibraryViewModel {
             if command != nil, let effective { existing.fill(from: effective) }
             return existing
         }
-        let item = MediaItemViewModel(url: link)
+        let item = makeItem(MediaItemViewModel(url: link))
+        items.insert(item, at: 0)
+        selectedItemID = item.id
+        if let effective { item.fill(from: effective) }
+        analyze(item)
+        return item
+    }
+
+    /// Connects a new or restored item's download to the queue and the alerts.
+    private func makeItem(_ item: MediaItemViewModel) -> MediaItemViewModel {
         item.download.onFinish = { [weak self, weak item] state in
             guard let self, let item else { return }
             self.downloadAlerts.downloadEnded(item, state: state, in: self)
             self.startQueuedDownloads()
         }
-        items.insert(item, at: 0)
-        selectedItemID = item.id
-        if let effective { item.fill(from: effective) }
-        analyze(item)
         return item
     }
 

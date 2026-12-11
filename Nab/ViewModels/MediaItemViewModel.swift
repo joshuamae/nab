@@ -7,12 +7,15 @@ import Observation
 @Observable
 final class MediaItemViewModel: Identifiable {
     enum Phase: Equatable {
+        /// Put back from the last launch and not read since. The library reads it when it's
+        /// opened.
+        case restored
         case analyzing
         case ready
         case failed(FriendlyError)
     }
 
-    let id = UUID()
+    let id: UUID
     let url: String
     private(set) var phase: Phase = .analyzing
     private(set) var report: MediaReport?
@@ -34,19 +37,36 @@ final class MediaItemViewModel: Identifiable {
     /// The choices then offer to download Deno and read the link again.
     private(set) var lacksJavaScriptRuntime = false
 
+    /// The item as it was saved at the last launch, until the link is read again: its title
+    /// and status for the sidebar, and the choices to put back when the report arrives.
+    private var restoredItem: SavedItem?
+    /// Options saved in All Options, waiting for the option list.
+    private var pendingAllOptions: [SavedOption]?
+
     private var analysisTask: Task<Void, Never>?
 
-    init(url: String) {
+    init(id: UUID = UUID(), url: String) {
+        self.id = id
         self.url = url
     }
 
-    var title: String { summary?.title ?? url }
-    var thumbnailURL: URL? { summary?.thumbnailURL }
+    /// An item saved at the last launch. Its link isn't read until it's opened.
+    init(restoring saved: SavedItem) {
+        id = saved.id
+        url = saved.link
+        restoredItem = saved
+        phase = saved.readingError.map(Phase.failed) ?? .restored
+        download.restore(saved.download)
+    }
+
+    var title: String { summary?.title ?? restoredItem?.title ?? url }
+    var thumbnailURL: URL? { summary?.thumbnailURL ?? restoredItem?.thumbnailURL }
     var isPlaylist: Bool { report?.kind == .playlist }
 
     /// The line under the title in the sidebar when nothing is downloading.
     var statusLine: String {
         switch phase {
+        case .restored: return restoredItem?.statusLine ?? "Not read yet"
         case .analyzing: return "Reading…"
         case .failed(let error): return error.title
         case .ready:
@@ -73,6 +93,11 @@ final class MediaItemViewModel: Identifiable {
                 self?.phase = .failed(.explain(error, lacksJavaScriptRuntime: lacksRuntime))
             }
         }
+    }
+
+    /// Shows the item as being read while the library waits for its tools.
+    func markAsReading() {
+        if phase == .restored { phase = .analyzing }
     }
 
     func cancelAnalysis() {
@@ -105,11 +130,62 @@ final class MediaItemViewModel: Identifiable {
         }
         if advanced == nil, let optionGroups { advanced = AdvancedOptionsViewModel(groups: optionGroups) }
         phase = .ready
+        applyRestoredChoices()
         applyPastedCommand()
     }
 
     func installOptionGroups(_ groups: [YtDlpOptionGroup]) {
-        if advanced == nil, phase == .ready { advanced = AdvancedOptionsViewModel(groups: groups) }
+        if advanced == nil, phase == .ready {
+            advanced = AdvancedOptionsViewModel(groups: groups)
+            applyPendingAllOptions()
+        }
+    }
+
+    // MARK: Between launches
+
+    /// The item as Nab saves it between launches.
+    var saved: SavedItem {
+        var readingError: FriendlyError?
+        if case .failed(let error) = phase { readingError = error }
+        return SavedItem(
+            id: id,
+            link: url,
+            title: summary?.title ?? restoredItem?.title,
+            thumbnailURL: summary?.thumbnailURL ?? restoredItem?.thumbnailURL,
+            statusLine: phase == .ready ? statusLine : restoredItem?.statusLine,
+            readingError: readingError,
+            choices: currentChoices ?? restoredItem?.choices,
+            download: download.saved
+        )
+    }
+
+    /// The choices made since the link was read; `nil` before then.
+    private var currentChoices: SavedChoices? {
+        guard phase == .ready, let options else { return nil }
+        return SavedChoices(
+            video: format?.saved,
+            playlist: playlist?.saved,
+            options: options.saved,
+            allOptions: advanced?.saved ?? pendingAllOptions ?? []
+        )
+    }
+
+    /// Puts back the choices saved at the last launch, once the link has been read again.
+    private func applyRestoredChoices() {
+        guard let restored = restoredItem else { return }
+        restoredItem = nil
+        guard let choices = restored.choices else { return }
+        if let video = choices.video { format?.restore(video) }
+        if let saved = choices.playlist { playlist?.restore(saved) }
+        options?.restore(choices.options)
+        pendingAllOptions = choices.allOptions.isEmpty ? nil : choices.allOptions
+        applyPendingAllOptions()
+    }
+
+    private func applyPendingAllOptions() {
+        guard let saved = pendingAllOptions, let advanced else { return }
+        pendingAllOptions = nil
+        advanced.restore(saved)
     }
 
     // MARK: A pasted command
