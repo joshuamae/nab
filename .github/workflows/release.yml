@@ -151,6 +151,10 @@ jobs:
           xcrun stapler staple build/release/Nab.app
 
       - name: Make and notarize the disk image
+        # The key file itself is still in RUNNER_TEMP from the step above.
+        env:
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
         run: |
           version="${TAG#v}"
           dmg="build/release/Nab-$version.dmg"
