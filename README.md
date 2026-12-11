@@ -38,6 +38,18 @@ Options are not silently greyed out or missing. If 4K exists only as VP9 and AV1
 
 Paste a whole `yt-dlp` command where a link goes, and the app reads the link and sets its choices from the command. Anything the everyday choices can't express exactly goes into All Options as written, so the download does what the command asked. A note above the choices lists what went where. Options that would run another program (`--exec`), use other tools than the app's, or only list information are left out and named, since a pasted command can come from anywhere.
 
+### Links can come straight from other apps
+
+Select a link, or text with links in it, in any app and choose **Services ▸ Download with Nab** from the app menu or the right-click menu. The links are added to Nab's list and read, as if you had pasted them.
+
+Other apps, scripts and Shortcuts can open `nab://add?url=` followed by a percent-encoded link. To send the page you're on from the browser, add a bookmark with this as its address:
+
+```
+javascript:location.href='nab://add?url='+encodeURIComponent(location.href)
+```
+
+The browser asks before it opens Nab. Since any web page can open such a link, Nab takes only the http(s) link from it: never options, a command, or anything else.
+
 ### Downloads wait their turn
 
 A few downloads run at once (three by default, in Settings ▸ General) and the rest wait in order. Download All starts everything in the list that hasn't been downloaded, and the sidebar shows how far the whole queue has got.

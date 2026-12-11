@@ -1,16 +1,51 @@
 import AppKit
 import UserNotifications
 
-/// Keeps downloads and the list safe at quit and brings their notifications back to the right
-/// item.
+/// Keeps downloads and the list safe at quit, brings their notifications back to the right item,
+/// and provides the Services menu's "Download with Nab".
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    weak var library: LibraryViewModel?
+    weak var library: LibraryViewModel? {
+        didSet { addTextWaitingForLibrary() }
+    }
     private var terminationTask: Task<Void, Never>?
+    /// Text sent from the Services menu before the window gave this delegate its library, as
+    /// when the service is what launched Nab.
+    private var serviceTextWaiting: [String] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !AppEnvironment.isRunningTests else { return }
         UNUserNotificationCenter.current().delegate = self
+        NSApp.servicesProvider = self
+    }
+
+    // MARK: Services
+
+    /// Services ▸ Download with Nab (`NSServices` in Info.plist): adds the links in the selected
+    /// text or link, and asks to bring Nab forward to show them (macOS may decline). Options in
+    /// the text are never used.
+    @objc func downloadWithNab(
+        _ pasteboard: NSPasteboard,
+        userData: String?,
+        error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        // A link from a context menu comes as a URL, maybe with its title as text; take both.
+        let text = [pasteboard.string(forType: .URL), pasteboard.string(forType: .string)]
+            .compactMap(\.self)
+            .joined(separator: "\n")
+        NSApp.activate()
+        if let library {
+            library.addLinks(fromService: text)
+        } else {
+            serviceTextWaiting.append(text)
+        }
+    }
+
+    private func addTextWaitingForLibrary() {
+        guard let library, !serviceTextWaiting.isEmpty else { return }
+        let waiting = serviceTextWaiting
+        serviceTextWaiting = []
+        for text in waiting { library.addLinks(fromService: text) }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

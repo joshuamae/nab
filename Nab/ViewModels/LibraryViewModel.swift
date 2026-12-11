@@ -119,6 +119,10 @@ final class LibraryViewModel {
         await toolbox.start()
         await findConfigFile()
         await loadOptionGroups()
+        hasStarted = true
+        let waiting = sentLinksWaiting
+        sentLinksWaiting = []
+        for links in waiting { addSent(links) }
     }
 
     /// Reads the option list from the yt-dlp in use. Runs again whenever yt-dlp changes, since
@@ -352,6 +356,49 @@ final class LibraryViewModel {
             self.startQueuedDownloads()
         }
         return item
+    }
+
+    // MARK: Links from other apps
+
+    /// Whether `start()` has found the tools and read yt-dlp's options.
+    @ObservationIgnored private var hasStarted = false
+    /// Links sent while Nab was starting (often what launched it). They wait for `start()`, so
+    /// they're read with the tools and options in use, just as a pasted link is.
+    @ObservationIgnored private var sentLinksWaiting: [[String]] = []
+
+    /// Adds the link in a `nab://add?url=…` URL that a bookmarklet or another app opened. Only
+    /// the link is taken (see `IncomingLink`); a URL Nab can't use says why in the link field.
+    func open(_ url: URL) {
+        do throws(IncomingLink.Problem) {
+            addSent([try IncomingLink.link(from: url)])
+        } catch {
+            reportLinkProblem(error.message)
+        }
+    }
+
+    /// Adds the links in text sent from the Services menu's "Download with Nab".
+    func addLinks(fromService text: String) {
+        let links = IncomingLink.links(inSelection: text)
+        guard !links.isEmpty else {
+            reportLinkProblem(IncomingLink.Problem.noLinkInSelection.message)
+            return
+        }
+        addSent(links)
+    }
+
+    /// Adds links that `IncomingLink` has already checked, never a command or options. Only
+    /// the config file, when the person chose to use it, fills in their choices.
+    private func addSent(_ links: [String]) {
+        guard !links.isEmpty else { return }
+        guard hasStarted else {
+            sentLinksWaiting.append(links)
+            return
+        }
+        // Added last to first, so they're listed in the order sent with the first selected.
+        for link in links.reversed() {
+            addItem(for: link)
+        }
+        linkProblem = nil
     }
 
     func submitLinkField() {
